@@ -61,6 +61,9 @@ function kmPerDay(sorted: readonly Reading[]) {
   return days > 0 && km > 0 ? km / days : null
 }
 
+/** A Car's recent pace in km/day from its readings (any order), or null when it can't tell. */
+export const recentKmPerDay = (readings: readonly Reading[]) => kmPerDay(chronological(readings))
+
 /**
  * When a Rental Car's next service is due. The countdown runs from the last
  * service; with none yet, from the first reading (or, for the date, the day

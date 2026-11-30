@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as CalendarRouteImport } from './routes/calendar'
 import { Route as FleetRouteRouteImport } from './routes/fleet/route'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as ApiLoginRouteImport } from './routes/api/login'
@@ -40,6 +41,11 @@ import { Route as ApiDocumentsDocumentIdRouteImport } from './routes/api/documen
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CalendarRoute = CalendarRouteImport.update({
+  id: '/calendar',
+  path: '/calendar',
   getParentRoute: () => rootRouteImport,
 } as any)
 const FleetRouteRoute = FleetRouteRouteImport.update({
@@ -176,6 +182,7 @@ const ApiDocumentsDocumentIdRoute = ApiDocumentsDocumentIdRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/fleet': typeof FleetRouteRouteWithChildren
+  '/calendar': typeof CalendarRoute
   '/login': typeof LoginRoute
   '/api/login': typeof ApiLoginRoute
   '/api/logout': typeof ApiLogoutRoute
@@ -204,6 +211,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/calendar': typeof CalendarRoute
   '/login': typeof LoginRoute
   '/api/login': typeof ApiLoginRoute
   '/api/logout': typeof ApiLogoutRoute
@@ -234,6 +242,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/fleet': typeof FleetRouteRouteWithChildren
+  '/calendar': typeof CalendarRoute
   '/login': typeof LoginRoute
   '/api/login': typeof ApiLoginRoute
   '/api/logout': typeof ApiLogoutRoute
@@ -265,6 +274,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/fleet'
+    | '/calendar'
     | '/login'
     | '/api/login'
     | '/api/logout'
@@ -293,6 +303,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/calendar'
     | '/login'
     | '/api/login'
     | '/api/logout'
@@ -322,6 +333,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/fleet'
+    | '/calendar'
     | '/login'
     | '/api/login'
     | '/api/logout'
@@ -352,6 +364,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   FleetRouteRoute: typeof FleetRouteRouteWithChildren
+  CalendarRoute: typeof CalendarRoute
   LoginRoute: typeof LoginRoute
   ApiLoginRoute: typeof ApiLoginRoute
   ApiLogoutRoute: typeof ApiLogoutRoute
@@ -375,6 +388,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/calendar': {
+      id: '/calendar'
+      path: '/calendar'
+      fullPath: '/calendar'
+      preLoaderRoute: typeof CalendarRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/fleet': {
@@ -597,6 +617,7 @@ const FleetRouteRouteWithChildren = FleetRouteRoute._addFileChildren(
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   FleetRouteRoute: FleetRouteRouteWithChildren,
+  CalendarRoute: CalendarRoute,
   LoginRoute: LoginRoute,
   ApiLoginRoute: ApiLoginRoute,
   ApiLogoutRoute: ApiLogoutRoute,
