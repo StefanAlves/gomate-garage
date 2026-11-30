@@ -58,10 +58,7 @@ function CustomerList() {
                     <td>
                       <Link to="/customers/$customerId" params={{ customerId: String(c.id) }} className="row name-cell">
                         <span className="avatar" aria-hidden="true">{initials(c)}</span>
-                        <span>
-                          <strong>{customerName(c)}</strong>
-                          {c.company && <span className="muted small block">{c.company}</span>}
-                        </span>
+                        <strong>{customerName(c)}</strong>
                       </Link>
                     </td>
                     <td className="hide-narrow">{c.email ?? <span className="muted">—</span>}</td>

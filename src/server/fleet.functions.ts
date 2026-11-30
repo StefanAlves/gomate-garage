@@ -82,12 +82,11 @@ export const updateCarStock = createServerFn({ method: 'POST' })
     return { ok: true, value: { id: data.id } }
   })
 
-/** Everything the car page's Stock, Fines, Tolls and Money tabs show. */
+/** Everything the car page's Stock, Fines & tolls and Money tabs show. */
 export const getCarFleetRecords = createServerFn({ method: 'GET' })
   .validator(idSchema)
   .handler(async ({ data }) => ({
-    fines: await charges.chargesForCar(data.id, 'fine'),
-    tolls: await charges.chargesForCar(data.id, 'toll'),
+    charges: await charges.chargesForCar(data.id),
     transactions: await ledger.transactionsForCar(data.id),
     totals: await ledger.ledgerTotals({ car: data.id }, garageToday()),
   }))

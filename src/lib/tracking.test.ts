@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatAgo, locationState, matchTrackers, normalizePlate, trackerSmsCommands, type TrackerDevice, type TrackerPosition } from './tracking'
+import { formatAgo, locationState, matchTrackers, normalizePlate, smsLink, trackerSmsCommands, type TrackerDevice, type TrackerPosition } from './tracking'
 
 const now = new Date('2026-11-16T10:00:00Z')
 
@@ -29,6 +29,14 @@ describe('plate matching', () => {
   it('falls back to the tracker identifier when the name is not a plate', () => {
     const { byCar } = matchTrackers([{ id: 7, plate: 'ABC123' }], [device({ name: 'Ute tracker', uniqueId: 'abc-123' })], [])
     expect(byCar.get(7)?.position).toBeNull()
+  })
+
+  it('links by saved IMEI first, whatever the tracker is named', () => {
+    const cars = [{ id: 7, plate: 'ABC123' }, { id: 8, plate: 'XYZ999', trackerImei: '867530900000001' }]
+    const { byCar, unmatched } = matchTrackers(cars, [device()], [])
+    expect(byCar.get(8)?.device.id).toBe(1)
+    expect(byCar.has(7)).toBe(false)
+    expect(unmatched).toEqual([])
   })
 
   it('lists trackers that match no car, so staff can rename them', () => {
@@ -68,5 +76,12 @@ describe('tracker setup texts', () => {
     expect(trackerSmsCommands({ host: '65.108.88.119', port: 5023 }, 'telstra.internet'))
       .toEqual(['APN,telstra.internet#', 'SERVER,0,65.108.88.119,5023,0#'])
     expect(trackerSmsCommands({ host: 'traccar.example.com', port: 5023 })[1]).toBe('SERVER,1,traccar.example.com,5023,0#')
+  })
+})
+
+describe('one-tap setup texts', () => {
+  it('opens messages to the SIM number with the command typed', () => {
+    expect(smsLink('0412 345 678', 'SERVER,0,1.2.3.4,5023,0#')).toBe('sms:0412345678?&body=SERVER%2C0%2C1.2.3.4%2C5023%2C0%23')
+    expect(smsLink('+61 412-345-678')).toBe('sms:+61412345678')
   })
 })

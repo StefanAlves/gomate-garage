@@ -1,6 +1,6 @@
 import { createClient, type Client, type InValue } from '@libsql/client'
 import { describe, expect, it } from 'vitest'
-import { migrate, schemaVersion, splitStatements } from './migrations.server'
+import { latestVersion, migrate, schemaVersion, splitStatements } from './migrations.server'
 
 const fresh = () => createClient({ url: ':memory:' })
 const rows = async (db: Client, sql: string, args: InValue[] = []) => {
@@ -43,7 +43,7 @@ describe('schema version', () => {
   it('is kept in the schema_version table, never in PRAGMA user_version (Turso refuses to set it)', async () => {
     const db = fresh()
     await migrate(db)
-    expect(await rows(db, 'SELECT version FROM schema_version')).toEqual([{ version: 9 }])
+    expect(await rows(db, 'SELECT version FROM schema_version')).toEqual([{ version: latestVersion }])
     expect(await rows(db, 'PRAGMA user_version')).toEqual([{ user_version: 0 }])
   })
 
@@ -53,7 +53,7 @@ describe('schema version', () => {
     await db.executeMultiple('DROP TABLE schema_version; PRAGMA user_version = 8')
     expect(await schemaVersion(db)).toBe(8)
     await migrate(db)
-    expect(await schemaVersion(db)).toBe(9)
+    expect(await schemaVersion(db)).toBe(latestVersion)
     expect(await rows(db, `SELECT name FROM sqlite_schema WHERE name = 'staff'`)).toEqual([{ name: 'staff' }])
   })
 })

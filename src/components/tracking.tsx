@@ -1,6 +1,6 @@
 import { carName } from '~/lib/format'
 import {
-  SIM_APNS, formatAgo, locationState, locationStateLabel, speedKmh, trackerSmsCommands,
+  SIM_APNS, formatAgo, locationState, locationStateLabel, smsLink, speedKmh, trackerSmsCommands,
   type CarTracker, type LocationState, type TrackerServer,
 } from '~/lib/tracking'
 import type { CarLocation } from '~/server/tracking.server'
@@ -63,17 +63,41 @@ export function TrackingUnavailable({ status, message }: { status: 'not_configur
  * How to fit a tracker (Jimi IoT VL110C or another GT06-style one) and link it
  * to a car, filled in with the car's rego and this app's Traccar server.
  */
-export function TrackerSetupSteps({ plate, server }: { plate?: string; server: TrackerServer | null }) {
+export function TrackerSetupSteps({ plate, imei, phone, apn, server, autoAdd = false }: {
+  plate?: string
+  /** The tracker SIM's APN, once its carrier is picked. */
+  apn?: string | null
+  /** On a car's Location tab, saving the GPS tracker details adds the device to Traccar. */
+  autoAdd?: boolean
+  imei?: string | null
+  phone?: string | null
+  server: TrackerServer | null
+}) {
   const [, serverText] = trackerSmsCommands(server ?? { host: '<server address>', port: 5023 })
   return (
     <ol className="setup-steps stack tight">
+      {autoAdd ? (
+        <li>
+          {imei
+            ? <>Save the GPS tracker details above (IMEI <code>{imei}</code>) to add it to Traccar. If that failed, use Retry there.</>
+            : <>Enter the IMEI from the tracker's label (and its SIM number) under GPS tracker above and Save. The app adds it to Traccar.</>}
+        </li>
+      ) : (
       <li>
         In Traccar, add a device: <strong>Name</strong> {plate ? <span className="plate">{plate}</span> : "the car's rego"},{' '}
-        <strong>Identifier</strong> the IMEI on the tracker's label.
+        <strong>Identifier</strong> {imei ? <code>{imei}</code> : "the IMEI on the tracker's label"}
+        {phone && <>, <strong>Phone</strong> <code>{phone}</code></>}.
       </li>
+      )}
       <li>Put a data SIM (no PIN lock) in the tracker and wire ACC to the ignition.</li>
+      {autoAdd && phone ? (
+        <li>
+          Send the tracker these texts, one at a time; it texts back after each.
+          <SetupTexts phone={phone} apn={apn ?? null} server={server} />
+        </li>
+      ) : (
       <li>
-        Text the tracker's SIM number these two messages, one at a time (it texts back after each):
+        Text the tracker's SIM{phone ? <> (<a href={smsLink(phone)}>{phone}</a>)</> : ' number'} these two messages, one at a time (it texts back after each):
         <pre className="sms">APN,<em>{'<carrier APN>'}</em>#{'\n'}{serverText}</pre>
         <span className="muted small">
           APN is the SIM carrier's:{' '}
@@ -85,11 +109,39 @@ export function TrackerSetupSteps({ plate, server }: { plate?: string; server: T
           ))}
           . Use the carrier's own APN for other brands.
         </span>
+        {autoAdd && <span className="muted small block">Save the SIM phone number above to send these with one tap.</span>}
       </li>
+      )}
       <li>
         It goes Online in Traccar within a few minutes; the first position needs open sky. It then shows here and on the fleet map.
         If it stays offline, text <code>STATUS#</code> to check signal and server connection.
       </li>
     </ol>
+  )
+}
+
+/**
+ * The setup texts as one-tap buttons: each opens the phone's (or Mac's)
+ * messages app with the tracker's number and the command already typed.
+ */
+export function SetupTexts({ phone, apn, server }: { phone: string; apn: string | null; server: TrackerServer | null }) {
+  const [apnText, serverText] = trackerSmsCommands(server ?? { host: '<server address>', port: 5023 }, apn ?? undefined)
+  const rows = [
+    { label: 'Mobile data', text: apnText!, missing: apn ? null : 'Pick the SIM carrier above first.' },
+    { label: 'Tracking server', text: serverText!, missing: server ? null : "TRACCAR_URL isn't set, so the server address is unknown." },
+    { label: 'Check (optional)', text: 'STATUS#', missing: null },
+  ]
+  return (
+    <ul className="sms-list">
+      {rows.map((r) => (
+        <li key={r.label}>
+          <span className="small strong">{r.label}</span>
+          <code className="sms">{r.text}</code>
+          {r.missing
+            ? <span className="muted small">{r.missing}</span>
+            : <a className="button small" href={smsLink(phone, r.text)}>Send</a>}
+        </li>
+      ))}
+    </ul>
   )
 }

@@ -7,7 +7,7 @@ import { recentKmPerDay } from './maintenance'
 import { addDays } from './period'
 import type { CarPurpose, CarStatus } from './schemas'
 
-export const CALENDAR_VIEWS = ['day', 'week'] as const
+export const CALENDAR_VIEWS = ['day', 'week', 'month'] as const
 export type CalendarView = (typeof CALENDAR_VIEWS)[number]
 
 export const TASK_TYPES = ['rego', 'service', 'transmission'] as const
@@ -95,15 +95,45 @@ export function weekStart(iso: string) {
   return addDays(iso, -weekday)
 }
 
-/** The inclusive range a view shows around `date`. */
-export function viewRange(view: CalendarView, date: string) {
-  if (view === 'day') return { from: date, to: date }
-  const from = weekStart(date)
-  return { from, to: addDays(from, 6) }
+/** The first of the month holding `iso`. */
+export const monthStart = (iso: string) => `${iso.slice(0, 8)}01`
+
+/** `iso` moved by `n` months, clamped to the last day of a shorter month (31 Jan + 1 = 28 Feb). */
+export function addMonths(iso: string, n: number) {
+  const [y, m, day] = iso.split('-').map(Number) as [number, number, number]
+  const target = new Date(Date.UTC(y, m - 1 + n, 1))
+  const lastDay = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate()
+  target.setUTCDate(Math.min(day, lastDay))
+  return target.toISOString().slice(0, 10)
 }
 
-/** The date `step` days or weeks away, for prev / next. */
-export const stepDate = (view: CalendarView, date: string, step: 1 | -1) => addDays(date, step * (view === 'day' ? 1 : 7))
+/**
+ * The inclusive range a view shows around `date`. A month shows whole
+ * Monday-start weeks, so it runs from the Monday on or before the 1st to the
+ * Sunday on or after the last day: 4 to 6 weeks.
+ */
+export function viewRange(view: CalendarView, date: string) {
+  if (view === 'day') return { from: date, to: date }
+  if (view === 'week') {
+    const from = weekStart(date)
+    return { from, to: addDays(from, 6) }
+  }
+  const first = monthStart(date)
+  return { from: weekStart(first), to: addDays(weekStart(addDays(addMonths(first, 1), -1)), 6) }
+}
+
+/** The date one day, week or month away, for prev / next. */
+export function stepDate(view: CalendarView, date: string, step: 1 | -1) {
+  if (view === 'month') return addMonths(date, step)
+  return addDays(date, step * (view === 'day' ? 1 : 7))
+}
+
+/** Every date from `from` to `to`, inclusive. */
+export function datesBetween(from: string, to: string) {
+  const out: string[] = []
+  for (let d = from; d <= to; d = addDays(d, 1)) out.push(d)
+  return out
+}
 
 /** The 7 dates of the week starting `from`. */
-export const weekDates = (from: string) => Array.from({ length: 7 }, (_, i) => addDays(from, i))
+export const weekDates = (from: string) => datesBetween(from, addDays(from, 6))

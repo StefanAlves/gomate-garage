@@ -1,28 +1,24 @@
 import { useRouter } from '@tanstack/react-router'
 import { useServerFn } from '@tanstack/react-start'
 import { useState } from 'react'
-import { DOCUMENT_KINDS, DOCUMENT_MIME_TYPES, documentUploadSchema, type DocumentKind } from '~/lib/schemas'
+import { DOCUMENT_MIME_TYPES, documentUploadSchema, type DocumentKind } from '~/lib/schemas'
 import { documentKindLabel, formatDate } from '~/lib/format'
 import { deleteCustomerDocument, uploadCustomerDocument } from '~/server/garage.functions'
 import type { CustomerDocument } from '~/server/documents.server'
 import { DeleteButton } from './form'
 
 const accept = DOCUMENT_MIME_TYPES.join(',')
+// Short, since each slot sits under its document's heading.
+const caption: Record<DocumentKind, string> = { licence_front: 'Front', licence_back: 'Back', passport: 'Photo page' }
 
-/** Photo slots for a customer's ID documents. Each slot uploads as soon as a photo is picked. */
-export function CustomerDocuments({ customerId, documents }: { customerId: number; documents: CustomerDocument[] }) {
+/** Photo slots for some of a customer's ID documents. Each slot uploads as soon as a photo is picked. */
+export function DocumentSlots({ customerId, documents, kinds }: { customerId: number; documents: CustomerDocument[]; kinds: DocumentKind[] }) {
   return (
-    <section className="panel stack" aria-labelledby="documents-title">
-      <div>
-        <h2 id="documents-title">ID documents</h2>
-        <p className="muted small">Photos of the driver's licence (front and back) or passport. JPEG, PNG or WebP, up to 10 MB.</p>
-      </div>
-      <div className="doc-grid">
-        {DOCUMENT_KINDS.map((kind) => (
-          <DocumentSlot key={kind} customerId={customerId} kind={kind} doc={documents.find((d) => d.kind === kind)} />
-        ))}
-      </div>
-    </section>
+    <div className="doc-grid">
+      {kinds.map((kind) => (
+        <DocumentSlot key={kind} customerId={customerId} kind={kind} doc={documents.find((d) => d.kind === kind)} />
+      ))}
+    </div>
   )
 }
 
@@ -62,7 +58,7 @@ function DocumentSlot({ customerId, kind, doc }: { customerId: number; kind: Doc
   const src = doc ? `/api/documents/${doc.id}?v=${encodeURIComponent(doc.createdAt)}` : undefined
   return (
     <figure className="doc-slot">
-      <figcaption className="strong small">{documentKindLabel[kind]}</figcaption>
+      <figcaption className="strong small">{caption[kind]}</figcaption>
       {doc ? (
         <a href={src} target="_blank" rel="noreferrer" className="doc-preview" aria-label={`Open ${documentKindLabel[kind]} photo`}>
           <img src={src} alt={documentKindLabel[kind]} loading="lazy" />

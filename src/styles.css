@@ -188,6 +188,10 @@ button.small, .data-table button { padding: .2rem .55rem; font-size: .8rem; }
 }
 
 /* Customer ID documents */
+.form-subsection { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-direction: column; gap: .75rem; }
+.form-subsection legend { font-weight: 600; padding: 0; margin-bottom: .5rem; float: left; width: 100%; }
+.form-subsection legend + * { clear: both; }
+.form-subsection + .form-subsection { margin-top: .5rem; }
 .doc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); gap: 1rem; }
 .doc-slot { margin: 0; display: flex; flex-direction: column; gap: .5rem; min-width: 0; }
 .doc-preview { display: grid; place-items: center; aspect-ratio: 1.586; border-radius: var(--radii-md); overflow: hidden; background: var(--bg); border: 1px solid var(--border); }
@@ -335,9 +339,14 @@ a.plate { color: var(--text); }
 .map-popup { display: flex; flex-direction: column; gap: .15rem; font: .85rem/1.4 var(--fonts-sans); }
 .setup-steps { margin: 0; padding-left: 1.3rem; }
 .setup-steps li { line-height: 1.5; }
-.setup-steps .sms { margin: .4rem 0; padding: .5rem .75rem; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: .9em; user-select: all; white-space: pre-wrap; overflow-wrap: anywhere; }
-.setup-steps .sms em { font-style: normal; color: var(--muted); }
+.sms { margin: .4rem 0; padding: .5rem .75rem; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: .9em; user-select: all; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sms em { font-style: normal; color: var(--muted); }
 details > summary { cursor: pointer; }
+.sms-list { list-style: none; margin: .5rem 0; padding: 0; display: flex; flex-direction: column; gap: .5rem; }
+/* Label on its own line; the command below it on one line (scrolls sideways if too long), Send beside it. */
+.sms-list li { display: grid; grid-template-columns: minmax(0, max-content) auto; justify-content: start; align-items: center; gap: .25rem .75rem; }
+.sms-list li > :first-child { grid-column: 1 / -1; }
+.sms-list .sms { display: block; margin: 0; white-space: nowrap; overflow-x: auto; overflow-wrap: normal; }
 
 /* Calendar (SPECs/calendar.md) */
 .cal-title { font-size: 1.1rem; margin: 0; }
@@ -356,8 +365,46 @@ details > summary { cursor: pointer; }
 .cal-day.today .cal-day-head { border-bottom-color: var(--accent); color: var(--accent); }
 .cal-week-empty { grid-column: 1 / -1; }
 .cal-week .cal-task { font-size: .9rem; }
+.cal-month { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border-top: 1px solid var(--border); border-left: 1px solid var(--border); }
+.cal-month-wd { padding: .3rem .4rem; border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); font-weight: 600; }
+.cal-cell { min-height: 6.5rem; padding: .3rem; border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: .25rem; min-width: 0; }
+.cal-cell.outside { background: var(--bg); }
+.cal-cell.outside .cal-cell-num { color: var(--muted); }
+a.cal-cell-head { color: var(--text); align-self: flex-start; }
+a.cal-cell-head:hover { text-decoration: none; color: var(--accent); }
+.cal-cell-num { display: inline-grid; place-items: center; min-width: 1.6rem; height: 1.6rem; border-radius: 999px; font-weight: 600; font-size: .9rem; color: var(--text); }
+.cal-cell.today .cal-cell-num { background: var(--accent); color: var(--accent-text); }
+.cal-cell-full { display: none; }
+.cal-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .2rem; }
+a.cal-chip { display: block; padding: .1rem .35rem; border-left: 3px solid var(--border); border-radius: 4px; background: var(--bg); color: var(--text); font-size: .78rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+a.cal-chip:hover { text-decoration: none; filter: brightness(.95); }
+.cal-chip.type-service { border-left-color: #1d5fbf; }
+.cal-chip.type-transmission { border-left-color: #7a3fc2; }
+.cal-chip.type-rego { border-left-color: #c26a00; }
+a.cal-chip.overdue { border-left-color: var(--urgent); color: var(--urgent); }
+a.cal-more { color: var(--muted); padding-left: .35rem; }
+.cal-month-empty { grid-column: 1 / -1; border-radius: 0; }
+/* Overdue side panel */
+a.badge.cal-overdue-toggle { cursor: pointer; }
+a.badge.cal-overdue-toggle:hover, a.badge.cal-overdue-toggle.open { text-decoration: none; background: var(--urgent); color: var(--accent-text); }
+.cal-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; align-items: start; }
+.cal-layout.with-panel { grid-template-columns: minmax(0, 1fr) 300px; }
+.cal-overdue { position: sticky; top: 1rem; max-height: calc(100vh - 2rem); overflow-y: auto; padding: .75rem; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); }
+.cal-overdue .cal-task { font-size: .9rem; }
+.cal-overdue .cal-overdue-tag { display: none; }
+@media (max-width: 1100px) {
+  .cal-layout.with-panel { grid-template-columns: minmax(0, 1fr); }
+  .cal-overdue { position: static; max-height: none; order: -1; }
+}
 @media (max-width: 800px) {
   .cal-week { display: flex; flex-direction: column; }
   .cal-day { min-height: 0; }
   .cal-day.empty { display: none; }
+  /* Month: a list of the days in the month that have work. */
+  .cal-month { display: flex; flex-direction: column; border: 0; gap: .5rem; }
+  .cal-month-wd, .cal-cell.empty, .cal-cell.outside { display: none; }
+  .cal-cell { min-height: 0; border: 1px solid var(--border); border-radius: 8px; }
+  .cal-cell-head { display: flex; align-items: center; gap: .4rem; }
+  .cal-cell-full { display: inline; }
+  .cal-chip { font-size: .9rem; white-space: normal; }
 }

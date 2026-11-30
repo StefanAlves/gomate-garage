@@ -16,6 +16,7 @@ export function ChargeForm({
   kind,
   options,
   initial,
+  carId,
   today,
   onSubmit,
   onSuccess,
@@ -24,19 +25,22 @@ export function ChargeForm({
   kind: ChargeKind
   options: PickerOptions
   initial?: Charge
+  /** A new charge's vehicle (the car page). Its current renter / buyer becomes the customer. */
+  carId?: number
   today: string
   onSubmit: (values: ChargeValues) => Promise<Result<{ id: number }>>
   onSuccess: () => void | Promise<void>
   onCancel: () => void
 }) {
+  const holderId = carId == null ? null : options.cars.find((c) => c.id === carId)?.holderId
   const { form, formError, onSubmit: handle } = useSchemaForm({
     schema: chargeInputSchema,
     defaultValues: {
       kind: kind as string,
       incurredOn: initial?.incurredOn ?? today,
       dueOn: initial?.dueOn ?? '',
-      carId: idStr(initial?.carId),
-      customerId: idStr(initial?.customerId),
+      carId: idStr(initial ? initial.carId : carId),
+      customerId: idStr(initial ? initial.customerId : holderId),
       offenceType: initial?.offenceType ?? '',
       noticeNumber: initial?.noticeNumber ?? '',
       amount: centsToInput(initial?.amountCents ?? null),

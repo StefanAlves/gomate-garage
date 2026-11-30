@@ -3,7 +3,7 @@ import { Button } from 'react-aria-components/Button'
 import { Cell, Column, Row, Table, TableBody, TableHeader } from 'react-aria-components/Table'
 import { useServerFn } from '@tanstack/react-start'
 import { useState } from 'react'
-import { carTabSearchSchema, idSchema, type CAR_TABS, type TransactionCategory } from '~/lib/schemas'
+import { carTabSearchSchema, idSchema, type CAR_TABS, type ChargeKind, type TransactionCategory } from '~/lib/schemas'
 import { garageToday } from '~/lib/period'
 import {
   carName, carPurposeLabel, carStatusLabel, categoryLabel, chargeStatusLabel, formatDate, formatKm, formatMoney,
@@ -11,10 +11,11 @@ import {
 } from '~/lib/format'
 import { deleteCar, getCar, updateCar } from '~/server/garage.functions'
 import {
-  createTransaction, deleteTransaction, getCarFleetRecords, listPickerOptions, updateCarStock, updateTransaction,
+  createCharge, createTransaction, deleteCharge, deleteTransaction, getCarFleetRecords, listPickerOptions, updateCarStock, updateCharge, updateTransaction,
 } from '~/server/fleet.functions'
 import type { Transaction } from '~/server/transactions.server'
 import { TransactionForm } from '~/components/transaction-form'
+import { ChargeForm } from '~/components/charge-form'
 import { rentalsForCar } from '~/server/rentals.functions'
 import { financeSalesForCar } from '~/server/finance.functions'
 import { deleteReading, deleteService, getMaintenance } from '~/server/maintenance.functions'
@@ -109,8 +110,7 @@ function CarPage() {
             ? { id: 'maintenance' as const, label: 'Maintenance' }
             : { id: 'history' as const, label: 'Vehicle history' },
           { id: 'location', label: 'Location' },
-          { id: 'fines', label: 'Fines', count: records.fines.length },
-          { id: 'tolls', label: 'Tolls', count: records.tolls.length },
+          { id: 'fines', label: 'Fines & tolls', count: records.charges.length },
           { id: 'money', label: 'Money', count: records.transactions.length },
           { id: 'reminders', label: 'Reminders' },
           { id: 'invoices', label: 'Invoices' },
@@ -141,11 +141,9 @@ function CarPage() {
             case 'history':
               return <ComingSoon title="Vehicle history">Every workshop booking for this car, newest first.</ComingSoon>
             case 'location':
-              return <CarLocationTab carId={car.id} />
+              return <CarLocationTab car={car} />
             case 'fines':
-              return <ChargeList kind="fine" charges={records.fines} />
-            case 'tolls':
-              return <ChargeList kind="toll" charges={records.tolls} />
+              return <ChargesTab />
             case 'money':
               return <MoneyTab />
             case 'reminders':
@@ -427,33 +425,76 @@ function StockTab() {
   )
 }
 
-function ChargeList({ kind, charges }: { kind: 'fine' | 'toll'; charges: Charge[] }) {
-  const fine = kind === 'fine'
+type ChargePanel = { mode: 'new'; kind: ChargeKind } | { mode: 'edit'; charge: Charge } | null
+
+function ChargesTab() {
+  const { car, records, options, today } = Route.useLoaderData()
+  const { charges } = records
+  const router = useRouter()
+  const create = useServerFn(createCharge)
+  const update = useServerFn(updateCharge)
+  const remove = useServerFn(deleteCharge)
+  const [editing, setEditing] = useState<ChargePanel>(null)
+  const done = async () => {
+    setEditing(null)
+    await router.invalidate()
+  }
   const total = charges.reduce((sum, c) => sum + c.amountCents, 0)
+  const kind = editing?.mode === 'new' ? editing.kind : editing?.charge.kind
   return (
     <section className="panel stack">
       <div className="row between wrap">
-        <h2>{fine ? 'Fines' : 'Tolls'}</h2>
-        <Link to={fine ? '/fleet/fines' : '/fleet/tolls'} className="button ghost">Manage {fine ? 'fines' : 'tolls'}</Link>
+        <h2>Fines & tolls</h2>
+        <div className="row wrap">
+          <Button onPress={() => setEditing({ mode: 'new', kind: 'fine' })}>Add fine</Button>
+          <Button className="ghost" onPress={() => setEditing({ mode: 'new', kind: 'toll' })}>Add toll</Button>
+        </div>
       </div>
+      {editing && kind && (
+        <div className="stack">
+          <h3>{editing.mode === 'new' ? 'Add' : 'Edit'} {kind}</h3>
+          <ChargeForm
+            key={editing.mode === 'new' ? `new-${kind}` : editing.charge.id}
+            kind={kind}
+            options={options}
+            today={today}
+            initial={editing.mode === 'edit' ? editing.charge : undefined}
+            carId={car.id}
+            onSubmit={(values) => (editing.mode === 'new' ? create({ data: values }) : update({ data: { id: editing.charge.id, values } }))}
+            onSuccess={done}
+            onCancel={() => setEditing(null)}
+          />
+        </div>
+      )}
       {charges.length === 0 ? (
-        <p className="muted">No {fine ? 'fines' : 'tolls'} recorded for this car.</p>
+        <p className="muted">No fines or tolls recorded for this car.</p>
       ) : (
         <div className="table-wrap">
-          <Table className="data-table" aria-label={fine ? 'Fines' : 'Tolls'}>
+          <Table className="data-table" aria-label="Fines and tolls">
             <TableHeader>
-                <Column>Date</Column><Column>Customer</Column>{fine && <Column>Offence</Column>}<Column className="hide-narrow">Notice #</Column>
-                <Column className="num">Amount</Column><Column>Status</Column>
-              </TableHeader>
+              <Column>Date</Column><Column>Type</Column><Column>Customer</Column><Column className="hide-narrow">Offence</Column>
+              <Column className="hide-narrow">Notice #</Column><Column className="num">Amount</Column><Column className="hide-narrow">Due</Column>
+              <Column>Status</Column><Column aria-label="Actions" />
+            </TableHeader>
             <TableBody>
               {charges.map((c) => (
                 <Row key={c.id} id={c.id}>
                   <Cell>{formatDate(c.incurredOn)}</Cell>
+                  <Cell>{c.kind === 'fine' ? 'Fine' : 'Toll'}</Cell>
                   <Cell>{c.customerName ?? <span className="muted">Unknown</span>}</Cell>
-                  {fine && <Cell>{c.offenceType ?? '—'}</Cell>}
+                  <Cell className="hide-narrow">{c.offenceType ?? '—'}</Cell>
                   <Cell className="hide-narrow">{c.noticeNumber ?? '—'}</Cell>
                   <Cell className="num">{formatMoney(c.amountCents)}</Cell>
+                  <Cell className={`hide-narrow ${c.status === 'not_paid' && c.dueOn && c.dueOn < today ? 'urgent' : ''}`}>{formatDate(c.dueOn)}</Cell>
                   <Cell><span className={`badge charge-${c.status}`}>{chargeStatusLabel[c.status]}</span></Cell>
+                  <Cell className="row tight">
+                    <Button className="ghost small" onPress={() => setEditing({ mode: 'edit', charge: c })}>Edit</Button>
+                    <DeleteButton label="Delete" onConfirm={async () => {
+                      await remove({ data: { id: c.id } })
+                      if (editing?.mode === 'edit' && editing.charge.id === c.id) setEditing(null)
+                      await router.invalidate()
+                    }} />
+                  </Cell>
                 </Row>
               ))}
             </TableBody>

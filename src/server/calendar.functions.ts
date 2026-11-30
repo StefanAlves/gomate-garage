@@ -4,7 +4,7 @@ import { calendarSearchSchema } from '~/lib/schemas'
 import { garageToday } from '~/lib/period'
 import * as calendar from './calendar.server'
 
-/** The tasks in the viewed day or week, plus how many are overdue as of today. */
+/** The tasks in the viewed day, week or month, plus every task overdue as of today (oldest first). */
 export const getCalendar = createServerFn({ method: 'GET' })
   .validator(calendarSearchSchema)
   .handler(async ({ data }) => {
@@ -18,6 +18,6 @@ export const getCalendar = createServerFn({ method: 'GET' })
       from,
       to,
       tasks: all.filter((t) => t.date >= from && t.date <= to),
-      overdue: all.filter((t) => t.overdue).length,
+      overdue: all.filter((t) => t.overdue),
     }
   })

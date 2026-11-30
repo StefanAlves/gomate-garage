@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { calendarTasks, carTasks, projectKmDate, stepDate, viewRange, type CalendarCar } from './calendar'
+import { addMonths, calendarTasks, carTasks, projectKmDate, stepDate, viewRange, type CalendarCar } from './calendar'
 import { maintenanceDue } from './maintenance'
 
 const today = '2026-11-30'
@@ -91,5 +91,22 @@ describe('viewRange / stepDate', () => {
   it('steps a day or a week', () => {
     expect(stepDate('day', '2026-12-31', 1)).toBe('2027-01-01')
     expect(stepDate('week', '2026-11-30', -1)).toBe('2026-11-23')
+  })
+
+  it('shows a month as whole Monday-start weeks', () => {
+    // Nov 2026: 1st is a Sunday, 30th a Monday -> 6 weeks.
+    expect(viewRange('month', '2026-11-15')).toEqual({ from: '2026-10-26', to: '2026-12-06' })
+    // Feb 2027: 1st is a Monday, 28th a Sunday -> exactly 4 weeks.
+    expect(viewRange('month', '2027-02-10')).toEqual({ from: '2027-02-01', to: '2027-02-28' })
+    // Dec 2026 runs into January.
+    expect(viewRange('month', '2026-12-31')).toEqual({ from: '2026-11-30', to: '2027-01-03' })
+  })
+
+  it('steps a month, clamping to shorter months and crossing years', () => {
+    expect(stepDate('month', '2026-11-30', 1)).toBe('2026-12-30')
+    expect(stepDate('month', '2027-01-31', 1)).toBe('2027-02-28')
+    expect(stepDate('month', '2028-03-31', -1)).toBe('2028-02-29')
+    expect(stepDate('month', '2027-01-15', -1)).toBe('2026-12-15')
+    expect(addMonths('2026-12-01', 13)).toBe('2028-01-01')
   })
 })

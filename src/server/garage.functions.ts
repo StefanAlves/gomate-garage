@@ -12,6 +12,7 @@ import {
   updateCustomerSchema,
 } from '~/lib/schemas'
 import { isForeignKeyViolation, isUniqueViolation } from './db.server'
+import { pushCarTracker } from './tracking.server'
 import * as customers from './customers.server'
 import * as cars from './cars.server'
 import * as documents from './documents.server'
@@ -127,7 +128,11 @@ export const updateCar = createServerFn({ method: 'POST' })
   .validator(updateCarSchema)
   .handler(async ({ data }): Promise<Result<{ id: number }>> => {
     try {
-      if (!await cars.updateCar(data.id, data.values)) throw notFound()
+      const before = await cars.getCar(data.id)
+      if (!before || !await cars.updateCar(data.id, data.values)) throw notFound()
+      // Keep the Traccar device named after the rego. Best effort: the car is saved either way,
+      // and the Location tab's Save pushes it again.
+      if (before.trackerImei && before.plate !== data.values.plate) await pushCarTracker(data.id).catch(() => undefined)
       return { ok: true, value: { id: data.id } }
     } catch (err) {
       return carWriteError(err)

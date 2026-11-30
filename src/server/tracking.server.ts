@@ -2,10 +2,12 @@ import '@tanstack/react-start/server-only'
 import type { CarPurpose, CarStatus } from '~/lib/schemas'
 import { GT06_PORT, matchTrackers, type CarTracker, type TrackerDevice, type TrackerPosition, type TrackerServer } from '~/lib/tracking'
 import { db } from './db.server'
+import { getCar } from './cars.server'
 
 // GPS tracking through a Traccar server (https://www.traccar.org). The trackers
 // report to Traccar; the app reads their latest positions from Traccar's REST
-// API on each request and stores nothing itself.
+// API on each request. The only writes are adding / updating a car's tracker
+// device when staff save its IMEI (the Traccar user needs device rights).
 //
 // Settings: TRACCAR_URL plus either TRACCAR_TOKEN (an API token made under the
 // Traccar user's settings) or TRACCAR_EMAIL + TRACCAR_PASSWORD. With none set,
@@ -47,20 +49,66 @@ export class TrackingError extends Error {}
 
 const TIMEOUT_MS = 8000
 
-async function getJson<T>(config: TraccarConfig, path: string, fetchImpl: typeof fetch): Promise<T> {
+async function traccarRequest<T>(
+  config: TraccarConfig, path: string, fetchImpl: typeof fetch, write?: { method: 'POST' | 'PUT'; body: unknown },
+): Promise<T> {
   let res: Response
   try {
     res = await fetchImpl(`${config.url}${path}`, {
-      headers: { Authorization: config.authorization, Accept: 'application/json' },
+      method: write?.method ?? 'GET',
+      headers: {
+        Authorization: config.authorization, Accept: 'application/json',
+        ...(write && { 'Content-Type': 'application/json' }),
+      },
+      body: write && JSON.stringify(write.body),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     })
   } catch {
     throw new TrackingError("Couldn't reach the tracking server. Check TRACCAR_URL, or try again in a minute.")
   }
-  if (res.status === 401 || res.status === 403)
+  if (res.status === 401)
     throw new TrackingError('The tracking server refused the login. Check TRACCAR_TOKEN (or TRACCAR_EMAIL and TRACCAR_PASSWORD).')
-  if (!res.ok) throw new TrackingError(`The tracking server answered ${res.status} for ${path}.`)
+  if (!res.ok) {
+    // Traccar explains refused writes in a plain-text body, e.g. "Manager access required" or "Device limit reached".
+    const reason = write ? (await res.text().catch(() => '')).split('\n')[0]!.replace(/^\w+(\.\w+)*Exception: /, '').trim().slice(0, 200) : ''
+    if (res.status === 403) throw new TrackingError(`The tracking server didn't allow this${reason ? `: ${reason}` : ''}. Check the Traccar user can add and edit devices.`)
+    throw new TrackingError(reason ? `The tracking server said: ${reason}` : `The tracking server answered ${res.status} for ${path}.`)
+  }
   return (await res.json()) as T
+}
+
+const getJson = <T>(config: TraccarConfig, path: string, fetchImpl: typeof fetch) => traccarRequest<T>(config, path, fetchImpl)
+
+/** What saving a car's tracker did in Traccar. */
+export type TrackerSync = 'created' | 'updated' | 'unchanged' | 'not_configured'
+
+/**
+ * Makes sure Traccar has a device for this tracker, named after the car's rego
+ * and carrying its SIM number. Finds it by IMEI first, so a device someone
+ * added by hand is updated rather than duplicated. Never deletes anything.
+ */
+export async function syncTrackerDevice(
+  tracker: { plate: string; imei: string; phone: string | null },
+  { env = process.env, fetchImpl = fetch }: { env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch } = {},
+): Promise<TrackerSync> {
+  const config = traccarConfig(env)
+  if (!config) return 'not_configured'
+  const found = await traccarRequest<(Record<string, unknown> & { id: number; uniqueId: string; name: string; phone?: string | null })[]>(
+    config, `/api/devices?uniqueId=${encodeURIComponent(tracker.imei)}`, fetchImpl,
+  )
+  const existing = found.find((d) => d.uniqueId === tracker.imei)
+  if (!existing) {
+    await traccarRequest(config, '/api/devices', fetchImpl, {
+      method: 'POST', body: { name: tracker.plate, uniqueId: tracker.imei, phone: tracker.phone },
+    })
+    return 'created'
+  }
+  if (existing.name === tracker.plate && (existing.phone || null) === tracker.phone) return 'unchanged'
+  // PUT replaces the whole device, so send back everything Traccar gave us.
+  await traccarRequest(config, `/api/devices/${existing.id}`, fetchImpl, {
+    method: 'PUT', body: { ...existing, name: tracker.plate, phone: tracker.phone },
+  })
+  return 'updated'
 }
 
 /** Every tracker the Traccar user can see, and each one's latest position. */
@@ -92,6 +140,8 @@ export interface TrackedCar {
   status: CarStatus
   customerId: number | null
   customerName: string | null
+  trackerImei: string | null
+  trackerPhone: string | null
 }
 
 export type CarLocation = TrackedCar & { tracker: CarTracker | null }
@@ -105,6 +155,7 @@ export type FleetLocations =
 export function trackedCars() {
   return db.all<TrackedCar>(
     `SELECT car.id, car.plate, car.make, car.model, car.year, car.purpose, car.status,
+            car.tracker_imei AS trackerImei, car.tracker_phone AS trackerPhone,
             cu.id AS customerId,
             CASE WHEN cu.id IS NULL THEN NULL ELSE trim(cu.first_name || ' ' || coalesce(cu.last_name, '')) END AS customerName
      FROM cars car
@@ -122,7 +173,7 @@ export async function fleetLocations(
 ): Promise<FleetLocations> {
   const config = traccarConfig(env)
   if (!config) return { status: 'not_configured' }
-  // Every car, even for one car's lookup: a tracker is only "unmatched" if no plate fits it.
+  // Every car, even for one car's lookup: a tracker is only "unmatched" if no car fits it.
   const [cars, trackers] = await Promise.all([
     trackedCars(),
     fetchTrackers(config, fetchImpl).catch((err: unknown) => {
@@ -138,5 +189,23 @@ export async function fleetLocations(
     cars: cars.filter((c) => carId == null || c.id === carId).map((c) => ({ ...c, tracker: byCar.get(c.id) ?? null })),
     unmatched,
     trackerServer: trackerServer(env),
+  }
+}
+
+/** What happened in Traccar after a save: nothing to do (no IMEI), a sync outcome, or why it failed. */
+export type TraccarOutcome = { sync: TrackerSync | null } | { error: string }
+
+/** Pushes the car's saved tracker to Traccar; a Traccar problem comes back as a message, not a failure. */
+export async function pushCarTracker(
+  carId: number, options: { env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch } = {},
+): Promise<TraccarOutcome> {
+  const car = await getCar(carId)
+  if (!car) throw new Error(`No car ${carId}`)
+  if (!car.trackerImei) return { sync: null }
+  try {
+    return { sync: await syncTrackerDevice({ plate: car.plate, imei: car.trackerImei, phone: car.trackerPhone }, options) }
+  } catch (err) {
+    if (err instanceof TrackingError) return { error: err.message }
+    throw err
   }
 }

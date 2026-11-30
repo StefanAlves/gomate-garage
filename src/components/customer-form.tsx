@@ -1,9 +1,7 @@
-import { AU_STATES, CONTACT_METHODS, customerInputSchema, type CustomerValues } from '~/lib/schemas'
-import { contactLabel } from '~/lib/format'
+import { AU_STATES, customerInputSchema, type DocumentKind, type CustomerValues } from '~/lib/schemas'
 import { FormError, FormSection, useSchemaForm, type Result } from './form'
 
 const stateOptions = AU_STATES.map((s) => [s, s] as const)
-const contactOptions = CONTACT_METHODS.map((m) => [m, contactLabel[m]] as const)
 
 /** Stored customer → raw form values. */
 function toFormValues(v: Partial<CustomerValues> = {}) {
@@ -25,6 +23,7 @@ function toFormValues(v: Partial<CustomerValues> = {}) {
     tags: v.tags?.join(', ') ?? '',
     licenceNumber: v.licenceNumber ?? '',
     licenceExpiry: v.licenceExpiry ?? '',
+    licenceCardNumber: v.licenceCardNumber ?? '',
     passportNumber: v.passportNumber ?? '',
     notes: v.notes ?? '',
   }
@@ -40,6 +39,7 @@ export function CustomerForm({
   submitLabel,
   onSubmit,
   onSuccess,
+  documentSlots,
   children,
 }: {
   initial?: Partial<CustomerValues>
@@ -47,6 +47,8 @@ export function CustomerForm({
   submitLabel: string
   onSubmit: (values: CustomerValues) => Promise<Result<{ id: number }>>
   onSuccess: (value: { id: number }) => void | Promise<void>
+  /** Photo uploads for the given document kinds, shown beside their numbers (saved customers only). */
+  documentSlots?: (kinds: DocumentKind[]) => React.ReactNode
   children?: React.ReactNode
 }) {
   const { form, formError, onSubmit: handle } = useSchemaForm({
@@ -61,14 +63,11 @@ export function CustomerForm({
       <FormSection title="Personal details">
         <form.AppField name="firstName">{(f) => <f.TextField label="First name" required autoComplete="off" placeholder="e.g. John" />}</form.AppField>
         <form.AppField name="lastName">{(f) => <f.TextField label="Last name" autoComplete="off" placeholder="e.g. Smith" />}</form.AppField>
-        <form.AppField name="company">{(f) => <f.TextField label="Company name" hint="optional" placeholder="e.g. Smith Auto Repairs" />}</form.AppField>
-        <form.AppField name="taxId">{(f) => <f.TextField label="ABN" hint="optional, for invoices" placeholder="e.g. 51 824 753 556" />}</form.AppField>
       </FormSection>
 
       <FormSection title="Contact details">
         <form.AppField name="email">{(f) => <f.TextField label="Email" type="email" hint="optional" className="span-all" placeholder="e.g. john@example.com" />}</form.AppField>
         <form.AppField name="phone">{(f) => <f.TextField label="Mobile" type="tel" required placeholder="e.g. 0412 345 678" />}</form.AppField>
-        <form.AppField name="landline">{(f) => <f.TextField label="Landline" type="tel" hint="optional" placeholder="e.g. 03 9876 5432" />}</form.AppField>
       </FormSection>
 
       {!compact && (
@@ -80,22 +79,23 @@ export function CustomerForm({
             <form.AppField name="postcode">{(f) => <f.TextField label="Postcode" inputMode="numeric" maxLength={4} placeholder="e.g. 3121" />}</form.AppField>
           </FormSection>
 
-          <FormSection title="Marketing & communication">
-            <form.AppField name="newsletterOptIn">{(f) => <f.CheckboxField label="Newsletter" />}</form.AppField>
-            <form.AppField name="marketingOptIn">{(f) => <f.CheckboxField label="Marketing promotions" />}</form.AppField>
-            <form.AppField name="preferredContact">
-              {(f) => <f.CheckboxGroupField label="Preferred contact method" className="span-all" options={contactOptions} />}
-            </form.AppField>
-          </FormSection>
-
-          <FormSection title="Tags" description="Group customers for coupons and filtering. Separate tags with commas.">
-            <form.AppField name="tags">{(f) => <f.TextField label="Tags" className="span-all" placeholder="e.g. vip, fleet, rideshare" autoComplete="off" />}</form.AppField>
-          </FormSection>
-
-          <FormSection title="Documents">
-            <form.AppField name="licenceNumber">{(f) => <f.TextField label="Driver's licence number" autoComplete="off" />}</form.AppField>
-            <form.AppField name="licenceExpiry">{(f) => <f.TextField label="Licence expiry" type="date" />}</form.AppField>
-            <form.AppField name="passportNumber">{(f) => <f.TextField label="Passport number" hint="if no Australian licence" autoComplete="off" />}</form.AppField>
+          <FormSection title="Documents" description={documentSlots && 'Photos are saved as soon as they are picked. JPEG, PNG or WebP, up to 10 MB.'}>
+            <fieldset className="form-subsection span-all">
+              <legend>Driver's licence</legend>
+              <div className="form-grid">
+                <form.AppField name="licenceNumber">{(f) => <f.TextField label="Licence number" autoComplete="off" />}</form.AppField>
+                <form.AppField name="licenceCardNumber">{(f) => <f.TextField label="Card number" autoComplete="off" />}</form.AppField>
+                <form.AppField name="licenceExpiry">{(f) => <f.TextField label="Expiry" type="date" />}</form.AppField>
+              </div>
+              {documentSlots?.(['licence_front', 'licence_back'])}
+            </fieldset>
+            <fieldset className="form-subsection span-all">
+              <legend>Passport</legend>
+              <div className="form-grid">
+                <form.AppField name="passportNumber">{(f) => <f.TextField label="Passport number" hint="if no Australian licence" autoComplete="off" />}</form.AppField>
+              </div>
+              {documentSlots?.(['passport'])}
+            </fieldset>
           </FormSection>
 
           <FormSection title="Notes">

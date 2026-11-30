@@ -103,6 +103,7 @@ export function CarForm({
         <form.AppField name="plate">
           {(f) => <f.TextField label="Registration" required autoComplete="off" placeholder="e.g. ABC123" style={upper} />}
         </form.AppField>
+        <form.AppField name="regoExpiry">{(f) => <f.TextField label="Rego expiry" type="date" />}</form.AppField>
         <form.AppField name="color">{(f) => <f.SelectField label="Colour" options={colours} />}</form.AppField>
         {!maintained && (
           <form.AppField name="mileageKm">{(f) => <f.TextField label="Odometer (km)" type="number" inputMode="numeric" min={0} />}</form.AppField>
@@ -118,15 +119,7 @@ export function CarForm({
               {(f) => <f.TextField label="VIN" hint="17 chars" className="span-all" maxLength={17} autoComplete="off"
                 placeholder="e.g. 1HGCM82633A004352" style={upper} />}
             </form.AppField>
-            <form.AppField name="engineNumber">{(f) => <f.TextField label="Engine no." autoComplete="off" />}</form.AppField>
-            <form.AppField name="engineType">{(f) => <f.TextField label="Engine type" placeholder="e.g. 2.0L Turbo" />}</form.AppField>
-            <form.AppField name="cylinders">
-              {(f) => <f.TextField label="Cylinders" type="number" inputMode="numeric" min={1} max={16} placeholder="e.g. 4" />}
-            </form.AppField>
             <form.AppField name="bodyStyle">{(f) => <f.TextField label="Body style" placeholder="e.g. Sedan" />}</form.AppField>
-            <form.AppField name="buildDate">{(f) => <f.TextField label="Build date" placeholder="MM/YYYY" inputMode="numeric" />}</form.AppField>
-            <form.AppField name="complianceDate">{(f) => <f.TextField label="Compliance date" placeholder="MM/YYYY" inputMode="numeric" />}</form.AppField>
-            <form.AppField name="radioPin">{(f) => <f.TextField label="Radio PIN" autoComplete="off" placeholder="e.g. 1234" />}</form.AppField>
           </FormSection>
 
           <FormSection
@@ -143,15 +136,6 @@ export function CarForm({
             <form.AppField name="nextTransmissionKm">
               {(f) => <f.TextField label="Next transmission (km)" type="number" inputMode="numeric" min={0} />}
             </form.AppField>
-          </FormSection>
-
-          <FormSection title="Registration & compliance">
-            <form.AppField name="regoExpiry">{(f) => <f.TextField label="Rego expiry" type="date" />}</form.AppField>
-            <form.AppField name="insuranceProvider">{(f) => <f.TextField label="Insurance provider" />}</form.AppField>
-            <form.AppField name="insurancePolicy">{(f) => <f.TextField label="Policy number" autoComplete="off" />}</form.AppField>
-            <form.AppField name="insuranceExpiry">{(f) => <f.TextField label="Insurance expiry" type="date" />}</form.AppField>
-            <form.AppField name="ppsrChecked">{(f) => <f.CheckboxField label="PPSR checked" />}</form.AppField>
-            <form.AppField name="writtenOff">{(f) => <f.CheckboxField label="Written off" />}</form.AppField>
           </FormSection>
 
           <FormSection title="Notes">
