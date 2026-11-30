@@ -62,9 +62,10 @@ export async function listCharges({ kind, q, page, size, status, customer }: z.o
   return { items, total, amountCents, page: current, pageCount }
 }
 
-export function chargesForCar(carId: number, kind: ChargeKind) {
+/** A car's fines and tolls together, newest first. */
+export function chargesForCar(carId: number) {
   return db.all<Charge>(
-    `SELECT ${columns} ${from} WHERE ch.car_id = ? AND ch.kind = ? ORDER BY ch.incurred_on DESC, ch.id DESC`, [carId, kind],
+    `SELECT ${columns} ${from} WHERE ch.car_id = ? ORDER BY ch.incurred_on DESC, ch.id DESC`, [carId],
   )
 }
 

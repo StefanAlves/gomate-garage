@@ -5,7 +5,7 @@ import { ATTENTION_DAYS } from '~/lib/attention'
 import { totalsColumns, withPnl, type Totals } from './transactions.server'
 import { MANUAL_CAR_STATUSES } from '~/lib/schemas'
 import type {
-  CarFeature, CarPurpose, CarStatus, CarStockValues, CarValues, FuelType, NewCarValues, carListSearchSchema, stockSearchSchema,
+  CarFeature, CarPurpose, CarStatus, CarStockValues, CarTrackerValues, CarValues, FuelType, NewCarValues, carListSearchSchema, stockSearchSchema,
 } from '~/lib/schemas'
 import type { z } from 'zod'
 
@@ -47,6 +47,12 @@ export interface Car {
   minPriceCents: number | null
   listingDescription: string | null
   features: CarFeature[]
+  /** GPS tracker's IMEI (Traccar's device Identifier). */
+  trackerImei: string | null
+  /** Phone number of the SIM in the GPS tracker. */
+  trackerPhone: string | null
+  /** APN of the tracker SIM's carrier, for the setup texts. */
+  trackerApn: string | null
   createdAt: string
   updatedAt: string
 }
@@ -90,6 +96,7 @@ const allColumns = `car.id, car.purpose, car.status,
   car.insurance_expiry AS insuranceExpiry, car.ppsr_checked AS ppsrChecked, car.written_off AS writtenOff,
   car.notes, car.weekly_rate_cents AS weeklyRateCents, car.asking_price_cents AS askingPriceCents, car.min_price_cents AS minPriceCents,
   car.listing_description AS listingDescription, car.features,
+  car.tracker_imei AS trackerImei, car.tracker_phone AS trackerPhone, car.tracker_apn AS trackerApn,
   car.created_at AS createdAt, car.updated_at AS updatedAt`
 
 const orderBy = {
@@ -238,6 +245,14 @@ export async function updateCarStock(id: number, v: CarStockValues): Promise<'ok
     features: v.features.join(','),
   })
   return 'ok'
+}
+
+export async function updateCarTracker(id: number, v: CarTrackerValues) {
+  const { changes } = await db.run(
+    `UPDATE cars SET tracker_imei = :trackerImei, tracker_phone = :trackerPhone, tracker_apn = :trackerApn, updated_at = ${sqlNow} WHERE id = :id`,
+    { ...v, id },
+  )
+  return changes > 0
 }
 
 export type StockItem = Pick<

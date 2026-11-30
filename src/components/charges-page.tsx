@@ -99,7 +99,7 @@ export function ChargesPage({
                   <td>{formatDate(c.incurredOn)}</td>
                   <td>
                     {c.carId == null ? <span className="muted">Unknown</span> : (
-                      <Link to="/cars/$carId" params={{ carId: String(c.carId) }} search={{ tab: fine ? 'fines' : 'tolls' }}>
+                      <Link to="/cars/$carId" params={{ carId: String(c.carId) }} search={{ tab: 'fines' }}>
                         <span className="plate">{c.carPlate}</span>
                       </Link>
                     )}

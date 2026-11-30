@@ -188,6 +188,10 @@ button.small, .data-table button { padding: .2rem .55rem; font-size: .8rem; }
 }
 
 /* Customer ID documents */
+.form-subsection { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-direction: column; gap: .75rem; }
+.form-subsection legend { font-weight: 600; padding: 0; margin-bottom: .5rem; float: left; width: 100%; }
+.form-subsection legend + * { clear: both; }
+.form-subsection + .form-subsection { margin-top: .5rem; }
 .doc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); gap: 1rem; }
 .doc-slot { margin: 0; display: flex; flex-direction: column; gap: .5rem; min-width: 0; }
 .doc-preview { display: grid; place-items: center; aspect-ratio: 1.586; border-radius: var(--radii-md); overflow: hidden; background: var(--bg); border: 1px solid var(--border); }
@@ -335,9 +339,14 @@ a.plate { color: var(--text); }
 .map-popup { display: flex; flex-direction: column; gap: .15rem; font: .85rem/1.4 var(--fonts-sans); }
 .setup-steps { margin: 0; padding-left: 1.3rem; }
 .setup-steps li { line-height: 1.5; }
-.setup-steps .sms { margin: .4rem 0; padding: .5rem .75rem; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: .9em; user-select: all; white-space: pre-wrap; overflow-wrap: anywhere; }
-.setup-steps .sms em { font-style: normal; color: var(--muted); }
+.sms { margin: .4rem 0; padding: .5rem .75rem; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: .9em; user-select: all; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sms em { font-style: normal; color: var(--muted); }
 details > summary { cursor: pointer; }
+.sms-list { list-style: none; margin: .5rem 0; padding: 0; display: flex; flex-direction: column; gap: .5rem; }
+/* Label on its own line; the command below it on one line (scrolls sideways if too long), Send beside it. */
+.sms-list li { display: grid; grid-template-columns: minmax(0, max-content) auto; justify-content: start; align-items: center; gap: .25rem .75rem; }
+.sms-list li > :first-child { grid-column: 1 / -1; }
+.sms-list .sms { display: block; margin: 0; white-space: nowrap; overflow-x: auto; overflow-wrap: normal; }
 
 /* Calendar (SPECs/calendar.md) */
 .cal-title { font-size: 1.1rem; margin: 0; }

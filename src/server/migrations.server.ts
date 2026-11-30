@@ -424,6 +424,26 @@ export const migrations: string[] = [
   ) WITHOUT ROWID;
   CREATE INDEX sessions_staff_idx ON sessions(staff_id);
   `,
+
+  // 10: the driver's licence card number (printed on the card, separate from
+  //     the licence number; some states check it when verifying a licence).
+  `
+  ALTER TABLE customers ADD COLUMN licence_card_number TEXT;
+  `,
+
+  // 11: GPS tracker details per car, as entered in Traccar when adding the
+  //     device: the IMEI (Traccar's "Identifier") and the tracker SIM's phone
+  //     number. A tracker sits in one car at a time.
+  `
+  ALTER TABLE cars ADD COLUMN tracker_imei TEXT;
+  ALTER TABLE cars ADD COLUMN tracker_phone TEXT;
+  CREATE UNIQUE INDEX cars_tracker_imei_idx ON cars(tracker_imei) WHERE tracker_imei IS NOT NULL;
+  `,
+
+  // 12: the tracker SIM's APN (picked by carrier), for the one-tap setup texts.
+  `
+  ALTER TABLE cars ADD COLUMN tracker_apn TEXT;
+  `,
 ]
 
 // ---- Runner -----------------------------------------------------------------

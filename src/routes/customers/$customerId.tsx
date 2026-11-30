@@ -9,7 +9,7 @@ import { financeSalesForCustomer } from '~/server/finance.functions'
 import { FinanceTable } from '~/components/finance-table'
 import { RentalTable } from '~/components/rental-table'
 import { CustomerForm } from '~/components/customer-form'
-import { CustomerDocuments } from '~/components/customer-documents'
+import { DocumentSlots } from '~/components/customer-documents'
 import { DeleteButton, FormError } from '~/components/form'
 import { ComingSoon, DetailTabs } from '~/components/tabs'
 
@@ -47,14 +47,7 @@ function CustomerPage() {
       <header className="row between wrap">
         <div>
           <h1>{customerName(customer)}</h1>
-          <p className="muted small">
-            {customer.company && <>{customer.company} · </>}Customer since {formatDate(customer.createdAt)}
-          </p>
-          {customer.tags.length > 0 && (
-            <div className="row wrap tag-row">
-              {customer.tags.map((t) => <span key={t} className="badge">{t}</span>)}
-            </div>
-          )}
+          <p className="muted small">Customer since {formatDate(customer.createdAt)}</p>
         </div>
         <div className="row wrap">
           {wa && <a href={wa} target="_blank" rel="noreferrer" className="button ghost">WhatsApp</a>}
@@ -127,6 +120,7 @@ function ContactTab() {
         key={customer.updatedAt}
         initial={customer}
         submitLabel="Save changes"
+        documentSlots={(kinds) => <DocumentSlots customerId={customer.id} documents={documents} kinds={kinds} />}
         onSubmit={(values) => update({ data: { id: customer.id, values } })}
         onSuccess={async () => {
           await router.invalidate()
@@ -144,7 +138,6 @@ function ContactTab() {
       </CustomerForm>
       <FormError error={deleteError} />
     </section>
-    <CustomerDocuments customerId={customer.id} documents={documents} />
     </div>
   )
 }

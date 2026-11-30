@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { SIM_APN_VALUES } from './tracking'
 import { financePlan } from './finance'
 
 // Shared, isomorphic schemas: used for form validation in the browser,
@@ -139,6 +140,7 @@ export const customerInputSchema = z.object({
     .pipe(z.array(z.string().max(30, 'Tags are at most 30 characters')).max(20, 'At most 20 tags')),
   licenceNumber: optionalText(30),
   licenceExpiry: optionalDate,
+  licenceCardNumber: optionalText(30),
   passportNumber: optionalText(30),
   notes: optionalText(2000),
 })
@@ -220,6 +222,20 @@ export const idSchema = z.object({ id: z.coerce.number().int().positive() })
 export const updateCustomerSchema = idSchema.extend({ values: customerInputSchema })
 export const updateCarSchema = idSchema.extend({ values: carInputSchema })
 export const updateCarStockSchema = idSchema.extend({ values: carStockInputSchema })
+
+// ---- GPS tracker ---------------------------------------------------------------
+
+export const carTrackerInputSchema = z.object({
+  /** 15 digits on the tracker's label; spaces and dashes are dropped. */
+  trackerImei: z.string().transform((v) => v.replace(/[\s-]/g, ''))
+    .pipe(z.union([z.literal(''), z.string().regex(/^\d{15}$/, 'An IMEI is 15 digits')]))
+    .transform((v) => v || null).nullable().default(null),
+  trackerPhone: z.union([z.literal(''), z.string().trim().max(30).regex(/^[+\d][\d\s()-]*$/, 'Invalid phone number')])
+    .transform((v) => v || null).nullable().default(null),
+  trackerApn: optionalEnum(SIM_APN_VALUES),
+})
+export type CarTrackerValues = z.output<typeof carTrackerInputSchema>
+export const updateCarTrackerSchema = idSchema.extend({ values: carTrackerInputSchema })
 
 // ---- Fines & tolls -------------------------------------------------------------
 
@@ -505,8 +521,11 @@ export const overviewSearchSchema = z.object({ period: periodParam })
 export const CUSTOMER_TABS = ['contact', 'rentals', 'finance', 'bookings', 'invoices', 'comms'] as const
 export const customerTabSearchSchema = z.object({ tab: z.enum(CUSTOMER_TABS).default('contact').catch('contact') })
 
-export const CAR_TABS = ['specs', 'stock', 'rentals', 'finance', 'maintenance', 'history', 'location', 'fines', 'tolls', 'money', 'reminders', 'invoices', 'log'] as const
-export const carTabSearchSchema = z.object({ tab: z.enum(CAR_TABS).default('specs').catch('specs') })
+export const CAR_TABS = ['specs', 'stock', 'rentals', 'finance', 'maintenance', 'history', 'location', 'fines', 'money', 'reminders', 'invoices', 'log'] as const
+export const carTabSearchSchema = z.object({
+  // Fines and tolls share one tab; old ?tab=tolls links land on it.
+  tab: z.preprocess((t) => (t === 'tolls' ? 'fines' : t), z.enum(CAR_TABS)).default('specs').catch('specs'),
+})
 
 /** Turn a ZodError into { field: message } for forms. */
 export function fieldErrors(error: z.ZodError) {

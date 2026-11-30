@@ -4,7 +4,8 @@ import { db } from './db.server'
 import { insertCar } from './cars.server'
 import { insertCustomer } from './customers.server'
 import { startRental } from './rentals.server'
-import { fleetLocations, traccarConfig, trackerServer } from './tracking.server'
+import { fleetLocations, pushCarTracker, syncTrackerDevice, traccarConfig, trackerServer } from './tracking.server'
+import { updateCarTracker } from './cars.server'
 
 const env = { TRACCAR_URL: 'https://traccar.test/', TRACCAR_TOKEN: 'secret' }
 const now = new Date('2026-11-16T10:00:00Z')
@@ -97,5 +98,60 @@ describe('fleet locations', () => {
     expect(await fleetLocations({ env, fetchImpl: offline })).toMatchObject({
       status: 'error', message: expect.stringMatching(/Couldn't reach/),
     })
+  })
+})
+
+/** A Traccar server holding `stored` devices; records writes, and can refuse them. */
+function traccarDevices(stored: Record<string, unknown>[], refuse?: { status: number; body: string }) {
+  const writes: { method: string; url: string; body: Record<string, unknown> }[] = []
+  const fetchImpl = (async (url: string, init?: RequestInit) => {
+    const method = init?.method ?? 'GET'
+    if (method === 'GET') {
+      const uniqueId = new URL(url).searchParams.get('uniqueId')
+      return Response.json(stored.filter((d) => d.uniqueId === uniqueId))
+    }
+    if (refuse) return new Response(refuse.body, { status: refuse.status })
+    const body = JSON.parse(String(init!.body)) as Record<string, unknown>
+    writes.push({ method, url, body })
+    return Response.json({ id: 99, ...body })
+  }) as typeof fetch
+  return { writes, fetchImpl }
+}
+
+describe('adding a tracker to Traccar', () => {
+  const imei = '867530900000001'
+
+  it('creates the device, named after the rego, when Traccar has no such IMEI', async () => {
+    const { writes, fetchImpl } = traccarDevices([])
+    expect(await syncTrackerDevice({ plate: 'ABC123', imei, phone: '0412 345 678' }, { env, fetchImpl })).toBe('created')
+    expect(writes).toEqual([{ method: 'POST', url: 'https://traccar.test/api/devices', body: { name: 'ABC123', uniqueId: imei, phone: '0412 345 678' } }])
+  })
+
+  it('updates a device added by hand instead of duplicating it, keeping its other settings', async () => {
+    const { writes, fetchImpl } = traccarDevices([{ id: 5, name: 'Ute tracker', uniqueId: imei, phone: null, groupId: 3 }])
+    expect(await syncTrackerDevice({ plate: 'ABC123', imei, phone: null }, { env, fetchImpl })).toBe('updated')
+    expect(writes).toEqual([{ method: 'PUT', url: 'https://traccar.test/api/devices/5', body: { id: 5, name: 'ABC123', uniqueId: imei, phone: null, groupId: 3 } }])
+  })
+
+  it('writes nothing when Traccar already matches', async () => {
+    const { writes, fetchImpl } = traccarDevices([{ id: 5, name: 'ABC123', uniqueId: imei, phone: '' }])
+    expect(await syncTrackerDevice({ plate: 'ABC123', imei, phone: null }, { env, fetchImpl })).toBe('unchanged')
+    expect(writes).toEqual([])
+  })
+
+  it('does nothing without Traccar settings', async () => {
+    expect(await syncTrackerDevice({ plate: 'ABC123', imei, phone: null }, { env: {} })).toBe('not_configured')
+  })
+
+  it("passes on Traccar's reason when it refuses, without failing the save", async () => {
+    const carId = await insertCar(newCarInputSchema.parse({ purpose: 'rental', status: 'ready', plate: 'ABC123', make: 'Toyota', model: 'Corolla' }))
+    await updateCarTracker(carId, { trackerImei: imei, trackerPhone: null, trackerApn: null })
+    const { fetchImpl } = traccarDevices([], { status: 400, body: 'java.lang.SecurityException: Manager access required\n\tat ...' })
+    expect(await pushCarTracker(carId, { env, fetchImpl })).toEqual({ error: 'The tracking server said: Manager access required' })
+  })
+
+  it('has nothing to push for a car without an IMEI', async () => {
+    const carId = await insertCar(newCarInputSchema.parse({ purpose: 'rental', status: 'ready', plate: 'ABC123', make: 'Toyota', model: 'Corolla' }))
+    expect(await pushCarTracker(carId, { env, fetchImpl: traccarDevices([]).fetchImpl })).toEqual({ sync: null })
   })
 })
