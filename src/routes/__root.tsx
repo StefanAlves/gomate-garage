@@ -63,6 +63,7 @@ function RootLayout() {
           <Link to="/customers" activeProps={{ className: 'active' }}>Customers</Link>
           <Link to="/cars" activeProps={{ className: 'active' }}>Cars</Link>
           <Link to="/fleet" activeProps={{ className: 'active' }}>Fleet</Link>
+          <Link to="/calendar" activeProps={{ className: 'active' }}>Calendar</Link>
         </nav>
         <form method="post" action="/api/logout" className="signed-in">
           <span className="muted small">{staff.name}</span>

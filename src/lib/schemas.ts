@@ -484,6 +484,13 @@ export const maintenanceListSearchSchema = z.object({
 })
 export const maintenanceListSearchDefaults = maintenanceListSearchSchema.parse({})
 
+export const calendarSearchSchema = z.object({
+  view: z.enum(['day', 'week']).default('day').catch('day'),
+  /** The day shown, or any day in the week shown; today when absent. */
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().catch(undefined),
+})
+export const calendarSearchDefaults = { view: 'day' } as const
+
 export const newRentalSearchSchema = z.object({
   car: z.coerce.number().int().positive().optional().catch(undefined),
   customer: z.coerce.number().int().positive().optional().catch(undefined),

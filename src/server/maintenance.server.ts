@@ -23,7 +23,7 @@ export interface Service {
   transactionId: number | null
 }
 
-type CarRow = { purpose: 'rental' | 'sale'; km: number | null; months: number | null; createdOn: string }
+export type CarRow = { purpose: 'rental' | 'sale'; km: number | null; months: number | null; createdOn: string }
 
 const carRow = (carId: number) =>
   db.get<CarRow>(
@@ -53,7 +53,7 @@ async function refreshOdometer(carId: number) {
 }
 
 /** Readings come back newest first; the pure calculation doesn't mind the order. */
-function dueFor(car: CarRow, readings: readonly OdometerReading[], services: readonly Service[], today: string): MaintenanceDue {
+export function dueFor(car: CarRow, readings: readonly OdometerReading[], services: readonly Service[], today: string): MaintenanceDue {
   const last = services[0]
   return maintenanceDue({
     interval: { km: car.km, months: car.months },
