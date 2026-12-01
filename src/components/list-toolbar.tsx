@@ -8,7 +8,7 @@ import { NO_VALUE, Select } from '~/components/ui/select'
 // The URL is the state for every list control: search, sort, filters, page.
 // Changing anything except the page resets to page 1.
 
-type ListRoute = '/customers/' | '/cars/' | '/fleet/' | '/fleet/stock' | '/fleet/rentals' | '/fleet/sales' | '/fleet/maintenance' | '/fleet/fines' | '/fleet/tolls' | '/fleet/transactions'
+type ListRoute = '/calendar' | '/customers/' | '/cars/' | '/fleet/' | '/fleet/stock' | '/fleet/rentals' | '/fleet/sales' | '/fleet/maintenance' | '/fleet/fines' | '/fleet/tolls' | '/fleet/transactions'
 type Params = Record<string, unknown>
 
 export function useSetSearch(from: ListRoute) {
@@ -20,12 +20,14 @@ export function useSetSearch(from: ListRoute) {
 const SEARCH_DELAY_MS = 400
 
 /**
- * Debounced search box that writes `q` to the URL. The URL only catches up
- * once the new results have loaded, by which time staff may have typed more,
- * so the box ignores `q` values it sent itself and follows only changes made
- * elsewhere (back button, a link that clears the search).
+ * The text of a search box that writes `q` to the URL after a pause in typing.
+ * The URL only catches up later (once new results load, on list pages), by
+ * which time staff may have typed more, so this ignores `q` values it sent
+ * itself and follows only changes made elsewhere (back button, a link that
+ * clears the search). `commit` writes a value straight away, e.g. a picked
+ * suggestion.
  */
-export function SearchBox({ from, q, placeholder }: { from: ListRoute; q?: string; placeholder: string }) {
+export function useSearchText(from: ListRoute, q: string | undefined, delayMs = SEARCH_DELAY_MS) {
   const setSearch = useSetSearch(from)
   const [value, setValue] = useState(q ?? '')
   const wanted = useRef(q ?? '') // what the URL should end up holding
@@ -43,16 +45,27 @@ export function SearchBox({ from, q, placeholder }: { from: ListRoute; q?: strin
     setValue(incoming)
   }, [q])
 
+  const send = (v: string) => {
+    wanted.current = v
+    sent.current.push(v)
+    setSearch({ q: v || undefined })
+  }
   useEffect(() => {
     if (value === wanted.current) return
-    const t = setTimeout(() => {
-      wanted.current = value
-      sent.current.push(value)
-      setSearch({ q: value || undefined })
-    }, SEARCH_DELAY_MS)
+    const t = setTimeout(() => send(value), delayMs)
     return () => clearTimeout(t)
   }, [value]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  const commit = (v: string) => {
+    setValue(v)
+    if (v !== wanted.current) send(v)
+  }
+  return [value, setValue, commit] as const
+}
+
+/** Debounced search box that writes `q` to the URL (see useSearchText). */
+export function SearchBox({ from, q, placeholder }: { from: ListRoute; q?: string; placeholder: string }) {
+  const [value, setValue] = useSearchText(from, q)
   return <SearchField aria-label="Search" placeholder={placeholder} value={value} onChange={setValue} />
 }
 
