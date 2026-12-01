@@ -1,6 +1,6 @@
 import { Link, createFileRoute, stripSearchParams, useRouter } from '@tanstack/react-router'
 import { useServerFn } from '@tanstack/react-start'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   CALENDAR_VIEWS, datesBetween, isPaymentTask, isUpcomingPayment, overdueSince, stepDate, taskKey, weekDates,
   type CalendarTask, type CalendarView, type PaymentTask, type TaskType,
@@ -39,10 +39,16 @@ const viewLabel: Record<CalendarView, string> = { day: 'Day', week: 'Week', mont
 /** Tasks shown in a month cell before the rest fold into "+N more". */
 const MONTH_CELL_MAX = 3
 
+/** A task's identity on screen: a Rental's follow-up and its later dues share an account. */
+const selKey = (t: CalendarTask) => `${taskKey(t)}@${t.date}`
+
 function Calendar() {
   const { view, overdue: panelOpen, upcoming } = Route.useSearch()
   const { today, date, from, to, tasks: all, overdue } = Route.useLoaderData()
   const tasks = upcoming ? all : all.filter((t) => !isUpcomingPayment(t, today))
+  const [selected, setSelected] = useState<string | null>(null)
+  const open = selected == null ? null : [...all, ...overdue].find((t) => selKey(t) === selected) ?? null
+  const select = (t: CalendarTask) => setSelected(selKey(t))
 
   const title = view === 'day' ? longDay.format(d(date))
     : view === 'week' ? `${dayMonth.format(d(from))} – ${dayMonthYear.format(d(to))}`
@@ -60,7 +66,7 @@ function Calendar() {
           {overdue.length > 0 && (
             <Link
               to="/calendar" search={nav(date, view, !panelOpen)} activeProps={{}}
-              className={`badge urgent cal-overdue-toggle${showPanel ? ' open' : ''}`}
+              className={`badge cal-overdue-toggle${showPanel ? ' open' : ''}`}
               aria-expanded={showPanel} aria-controls="cal-overdue"
               title={showPanel ? 'Hide overdue tasks' : 'Show overdue tasks'}
             >
@@ -94,7 +100,7 @@ function Calendar() {
       </div>
 
       {view === 'day' ? (
-        tasks.length === 0 ? <div className="panel muted">Nothing due on this day.</div> : <TaskList tasks={tasks} />
+        tasks.length === 0 ? <div className="panel muted">Nothing due on this day.</div> : <TaskList tasks={tasks} onSelect={select} />
       ) : view === 'week' ? (
         <div className="cal-week">
           {weekDates(from).map((day) => {
@@ -104,14 +110,14 @@ function Calendar() {
                 <Link to="/calendar" search={nav(day, 'day')} activeProps={{}} className="cal-day-head">
                   <span className="muted small">{weekday.format(d(day))}</span> {dayMonth.format(d(day))}
                 </Link>
-                {dayTasks.length ? <TaskList tasks={dayTasks} /> : <p className="muted small">—</p>}
+                {dayTasks.length ? <TaskList tasks={dayTasks} onSelect={select} /> : <p className="muted small">—</p>}
               </section>
             )
           })}
           {tasks.length === 0 && <div className="panel muted cal-week-empty">Nothing due this week.</div>}
         </div>
       ) : (
-        <MonthGrid date={date} from={from} to={to} today={today} tasks={tasks} dayLink={(day) => nav(day, 'day')} />
+        <MonthGrid date={date} from={from} to={to} today={today} tasks={tasks} dayLink={(day) => nav(day, 'day')} onSelect={select} />
       )}
     </div>
     {showPanel && (
@@ -121,19 +127,14 @@ function Calendar() {
           <ButtonLink variant="outline" size="sm" to="/calendar" search={nav(date, view, false)} aria-label="Close overdue tasks">✕</ButtonLink>
         </div>
         <p className="muted small">As of today, oldest first.</p>
-        <ul className="cal-tasks">
-          {overdue.map((t) => (
-            <TaskItem key={taskKey(t)} task={t}>
-              {!isPaymentTask(t) && (
-                <div className="small row wrap tight">
-                  <span className="urgent">{overdueLabel(t, today)}</span>
-                  <Link to="/calendar" search={nav(t.date, 'day')} activeProps={{}}>Show on calendar</Link>
-                </div>
-              )}
-            </TaskItem>
-          ))}
-        </ul>
+        <TaskList tasks={overdue} onSelect={select} showAge />
       </aside>
+    )}
+    {open && (
+      <TaskDrawer
+        key={selKey(open)} task={open} onClose={() => setSelected(null)}
+        dayLink={nav(open.date, 'day')}
+      />
     )}
     </div>
   )
@@ -154,22 +155,59 @@ function overdueLabel(t: CalendarTask, today: string) {
   return `Due ${dayMonthYear.format(d(t.date))} · ${plural(days)} ago${t.estimated ? ' (est.)' : ''}`
 }
 
-function TaskList({ tasks }: { tasks: CalendarTask[] }) {
+/** Overdue panel: "11 days" for a payment unpaid that long, or for car work that far past due. */
+function shortAge(t: CalendarTask, today: string) {
+  const days = daysAgo(today, overdueSince(t))
+  return days > 0 ? plural(days) : null
+}
+
+function TaskList({ tasks, onSelect, showAge = false }: { tasks: CalendarTask[]; onSelect: (t: CalendarTask) => void; showAge?: boolean }) {
   return (
     <ul className="cal-tasks">
-      {tasks.map((t) => <TaskItem key={taskKey(t)} task={t} />)}
+      {tasks.map((t) => <li key={selKey(t)}><TaskCard task={t} onSelect={onSelect} showAge={showAge} /></li>)}
     </ul>
   )
 }
 
-/** Where a task gets done: the Car's page for car work, the Rental or Finance Sale for a payment. */
-function TaskLink({ task: t, className, title, children }: { task: CalendarTask; className?: string; title?: string; children: ReactNode }) {
-  if (t.type === 'rent') return <Link to="/rentals/$rentalId" params={{ rentalId: String(t.accountId) }} className={className} title={title}>{children}</Link>
-  if (t.type === 'instalment') return <Link to="/finance-sales/$saleId" params={{ saleId: String(t.accountId) }} className={className} title={title}>{children}</Link>
+const stateClass = (t: CalendarTask) =>
+  `type-${t.type}${t.overdue ? ' overdue' : ''}${isPaymentTask(t) && t.snoozedUntil ? ' snoozed' : ''}`
+
+/**
+ * A card that opens the task's drawer. A payment shows the plate, the amount
+ * and the customer (cut short with an ellipsis); car work shows its type, plate and car.
+ */
+function TaskCard({ task: t, onSelect, showAge }: { task: CalendarTask; onSelect: (t: CalendarTask) => void; showAge: boolean }) {
+  const { today } = Route.useLoaderData()
+  const age = showAge ? shortAge(t, today) : null
   return (
-    <Link to="/cars/$carId" params={{ carId: String(t.car.id) }} search={t.type === 'service' ? { tab: 'maintenance' } : {}} className={className} title={title}>
+    <button type="button" className={`cal-task ${stateClass(t)}`} onClick={() => onSelect(t)} aria-haspopup="dialog" title={chipTitle(t)}>
+      {isPaymentTask(t) ? (
+        <>
+          <span className="cal-pay-line">
+            <span className="plate">{t.car.plate}</span>
+            <span className="num cal-amount">{t.snoozedUntil && '💤 '}{formatMoney(t.amountCents)}</span>
+          </span>
+          <span className="cal-card-name small">{t.customer.name}</span>
+        </>
+      ) : (
+        <>
+          <span><strong>{typeLabel[t.type]}</strong>{t.estimated && <span className="muted small" title="Projected from the car's recent km per day"> est.</span>}</span>
+          <span><span className="plate">{t.car.plate}</span> <span className="small">{t.car.name}</span></span>
+        </>
+      )}
+      {age && <span className="muted small">{age}</span>}
+    </button>
+  )
+}
+
+/** Where a task gets done: the Car's page for car work, the Rental or Finance Sale for a payment. */
+function TaskLink({ task: t, children }: { task: CalendarTask; children: ReactNode }) {
+  if (t.type === 'rent') return <ButtonLink variant="outline" size="sm" to="/rentals/$rentalId" params={{ rentalId: String(t.accountId) }}>{children}</ButtonLink>
+  if (t.type === 'instalment') return <ButtonLink variant="outline" size="sm" to="/finance-sales/$saleId" params={{ saleId: String(t.accountId) }}>{children}</ButtonLink>
+  return (
+    <ButtonLink variant="outline" size="sm" to="/cars/$carId" params={{ carId: String(t.car.id) }} search={t.type === 'service' ? { tab: 'maintenance' } : {}}>
       {children}
-    </Link>
+    </ButtonLink>
   )
 }
 
@@ -178,52 +216,101 @@ function Contact({ phone }: { phone: string }) {
   return <> · <a href={`tel:${phone}`}>{phone}</a>{wa && <> · <a href={wa} target="_blank" rel="noreferrer">WhatsApp</a></>}</>
 }
 
-function TaskItem({ task: t, children }: { task: CalendarTask; children?: ReactNode }) {
+/**
+ * Side drawer for one task: its details and what can be done about it. A
+ * payment: record it, snooze or unsnooze the follow-up. Car work: who has the
+ * car and a way to the Car's page.
+ */
+function TaskDrawer({ task: t, onClose, dayLink }: {
+  task: CalendarTask
+  onClose: () => void
+  dayLink: { view: CalendarView; date: string | undefined; overdue: boolean; upcoming: boolean }
+}) {
+  const { today } = Route.useLoaderData()
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const dialog = ref.current
+    if (dialog && !dialog.open) dialog.showModal()
+  }, [])
+  const status = isPaymentTask(t)
+    ? t.snoozedUntil ? `Snoozed until ${dayMonthYear.format(d(t.snoozedUntil))}`
+      : t.since ? overdueLabel(t, today)
+      : t.date === today ? 'Due today' : `Due ${dayMonthYear.format(d(t.date))}`
+    : t.overdue ? overdueLabel(t, today)
+    : `Due ${dayMonthYear.format(d(t.date))}${t.estimated ? ' (est.)' : ''}`
+
   return (
-    <li className={`panel cal-task type-${t.type}${t.overdue ? ' overdue' : ''}${isPaymentTask(t) && t.snoozedUntil ? ' snoozed' : ''}`}>
-      <TaskLink task={t}>
-        <strong>{typeLabel[t.type]}</strong>
-        {isPaymentTask(t) && <> <span className="num">{formatMoney(t.amountCents)}</span> {t.overdue || t.snoozedUntil ? 'unpaid' : 'due'}</>}
-        {t.estimated && <span className="muted small" title="Projected from the car's recent km per day"> est.</span>}
-        {t.overdue && <span className="urgent small cal-overdue-tag"> · overdue</span>}
-        <div><span className="plate">{t.car.plate}</span> <span className="small">{t.car.name}</span></div>
-      </TaskLink>
-      {isPaymentTask(t) ? (
-        <div className="small">
-          <Link to="/customers/$customerId" params={{ customerId: String(t.customer.id) }}>{t.customer.name}</Link>
-          {t.customer.phone && <Contact phone={t.customer.phone} />}
+    <dialog
+      ref={ref} className={`cal-drawer ${stateClass(t)}`} aria-labelledby="cal-drawer-title"
+      onClose={onClose}
+      // A click on the backdrop lands on the dialog itself.
+      onClick={(e) => { if (e.target === e.currentTarget) ref.current?.close() }}
+    >
+      <div className="stack">
+        <div className="row between">
+          <h2 id="cal-drawer-title" className="cal-title">{typeLabel[t.type]}{isPaymentTask(t) && t.since && !t.snoozedUntil ? ' unpaid' : ''}</h2>
+          <button type="button" className="ghost small" onClick={() => ref.current?.close()} aria-label="Close">✕</button>
         </div>
-      ) : t.car.renterName && (
-        <div className="small">
-          <Link to="/rentals/$rentalId" params={{ rentalId: String(t.car.rentalId) }}>{t.car.renterName}</Link>
-          {t.car.renterPhone && <Contact phone={t.car.renterPhone} />}
+
+        <div className="stack tight">
+          {isPaymentTask(t) && <div className="cal-drawer-amount num">{formatMoney(t.amountCents)}</div>}
+          <div className="cal-drawer-status small">{status}</div>
+          {isPaymentTask(t) && t.snoozedUntil && t.since && <div className="muted small">Unpaid since {dayMonthYear.format(d(t.since))}</div>}
+          {isPaymentTask(t) && t.snoozeNote && <div className="small">“{t.snoozeNote}”</div>}
         </div>
-      )}
-      {isPaymentTask(t) && <FollowUp task={t} />}
-      {children}
-    </li>
+
+        <dl className="dl cal-drawer-facts">
+          <dt>Car</dt>
+          <dd><span className="plate">{t.car.plate}</span> {t.car.name}</dd>
+          {isPaymentTask(t) ? (
+            <>
+              <dt>Customer</dt>
+              <dd>
+                <Link to="/customers/$customerId" params={{ customerId: String(t.customer.id) }}>{t.customer.name}</Link>
+                {t.customer.phone && <Contact phone={t.customer.phone} />}
+              </dd>
+            </>
+          ) : t.car.renterName && (
+            <>
+              <dt>Renter</dt>
+              <dd>
+                <Link to="/rentals/$rentalId" params={{ rentalId: String(t.car.rentalId) }}>{t.car.renterName}</Link>
+                {t.car.renterPhone && <Contact phone={t.car.renterPhone} />}
+              </dd>
+            </>
+          )}
+        </dl>
+
+        {isPaymentTask(t) && <PaymentActions task={t} onDone={() => ref.current?.close()} />}
+
+        <div className="row tight wrap">
+          <TaskLink task={t}>{t.type === 'rent' ? 'Open rental' : t.type === 'instalment' ? 'Open finance sale' : 'Open car'}</TaskLink>
+          {t.date !== today && <ButtonLink variant="outline" size="sm" to="/calendar" search={dayLink}>Show day</ButtonLink>}
+        </div>
+      </div>
+    </dialog>
   )
 }
 
 /**
- * Under every payment task: Record payment. Under a follow-up, also how long
- * it's been unpaid and Snooze; under a snoozed one, until when, the note, and
- * Unsnooze.
+ * In a payment's drawer: Record payment, always shown. A follow-up can also be
+ * snoozed; a snoozed one unsnoozed. Each closes the drawer when done, since the
+ * task moves or goes.
  */
-function FollowUp({ task: t }: { task: PaymentTask }) {
+function PaymentActions({ task: t, onDone }: { task: PaymentTask; onDone: () => void }) {
   const { today } = Route.useLoaderData()
   const router = useRouter()
   const snooze = useServerFn(snoozePayment)
   const unsnooze = useServerFn(clearSnooze)
   const recordRent = useServerFn(recordRentPayment)
   const recordInstalment = useServerFn(recordFinancePayment)
-  const [open, setOpen] = useState<'pay' | 'snooze' | null>(null)
+  const [snoozing, setSnoozing] = useState(false)
   const [until, setUntil] = useState(() => addDays(today, 1))
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const account = { type: t.type, id: t.accountId }
-  const followUp = t.snoozedUntil == null && t.date === today
+  const followUp = t.snoozedUntil == null && t.date === today && t.since != null
 
   const save = async () => {
     setBusy(true)
@@ -235,64 +322,61 @@ function FollowUp({ task: t }: { task: PaymentTask }) {
       return
     }
     await router.invalidate()
-    setBusy(false)
-    setOpen(null)
-    setNote('')
+    onDone()
   }
   const quick = [['Tomorrow', 1], ['3 days', 3], ['1 week', 7]] as const
-  const toggle = (which: 'pay' | 'snooze') => () => { setOpen(open === which ? null : which); setError(null) }
 
   return (
-    <div className="small stack cal-follow-up">
-      {t.snoozedUntil && (
-        <span className="muted">
-          💤 Snoozed until {dayMonthYear.format(d(t.snoozedUntil))}{t.snoozeNote && <> · “{t.snoozeNote}”</>}
-          {t.since && <> · unpaid since {dayMonthYear.format(d(t.since))}</>}
-        </span>
-      )}
-      {followUp && t.since && <span className="urgent">{overdueLabel(t, today)}</span>}
-      <div className="row wrap tight">
-        <button type="button" className={`small${open === 'pay' ? '' : ' ghost'}`} onClick={toggle('pay')} aria-expanded={open === 'pay'}>Record payment</button>
-        {followUp && <button type="button" className={`small${open === 'snooze' ? '' : ' ghost'}`} onClick={toggle('snooze')} aria-expanded={open === 'snooze'}>Snooze…</button>}
-        {t.snoozedUntil && (
-          <button type="button" className="ghost small" disabled={busy} onClick={async () => {
-            setBusy(true)
-            await unsnooze({ data: account })
-            await router.invalidate()
-            setBusy(false)
-          }}>Unsnooze</button>
-        )}
-      </div>
-      {open === 'pay' && (
+    <div className="stack cal-actions">
+      <section className="stack tight">
+        <h3 className="cal-drawer-h">Record payment</h3>
         <QuickPayment
           task={t} today={today}
           record={(values) => t.type === 'rent'
             ? recordRent({ data: { id: t.accountId, values } })
             : recordInstalment({ data: { id: t.accountId, values } })}
           onDone={async () => {
-            setOpen(null)
             await router.invalidate()
+            onDone()
           }}
-          onCancel={() => setOpen(null)}
         />
+      </section>
+
+      {followUp && (
+        <section className="stack tight">
+          <h3 className="cal-drawer-h">Follow up later</h3>
+          {!snoozing ? (
+            <div><button type="button" className="ghost small" onClick={() => setSnoozing(true)}>Snooze…</button></div>
+          ) : (
+            <form className="cal-snooze stack" onSubmit={(e) => { e.preventDefault(); void save() }}>
+              <div className="row wrap tight">
+                {quick.map(([label, days]) => (
+                  <button key={days} type="button" className={`small${until === addDays(today, days) ? '' : ' ghost'}`} onClick={() => setUntil(addDays(today, days))}>
+                    {label}
+                  </button>
+                ))}
+                <input type="date" aria-label="Snooze until" value={until} min={addDays(today, 1)} onChange={(e) => setUntil(e.target.value)} required />
+              </div>
+              <input type="text" aria-label="Note" placeholder="Note, e.g. promised to pay Friday" maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} />
+              {error && <p className="field-error">{error}</p>}
+              <div className="row tight">
+                <button type="submit" className="small" disabled={busy}>{busy ? 'Snoozing…' : `Snooze until ${dayMonth.format(d(until))}`}</button>
+                <button type="button" className="ghost small" disabled={busy} onClick={() => { setSnoozing(false); setError(null) }}>Cancel</button>
+              </div>
+            </form>
+          )}
+        </section>
       )}
-      {open === 'snooze' && (
-        <form className="cal-snooze stack" onSubmit={(e) => { e.preventDefault(); void save() }}>
-          <div className="row wrap tight">
-            {quick.map(([label, days]) => (
-              <button key={days} type="button" className={`small${until === addDays(today, days) ? '' : ' ghost'}`} onClick={() => setUntil(addDays(today, days))}>
-                {label}
-              </button>
-            ))}
-            <input type="date" aria-label="Snooze until" value={until} min={addDays(today, 1)} onChange={(e) => setUntil(e.target.value)} required />
-          </div>
-          <input type="text" aria-label="Note" placeholder="Note, e.g. promised to pay Friday" maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} />
-          {error && <p className="urgent">{error}</p>}
-          <div className="row tight">
-            <button type="submit" className="small" disabled={busy}>{busy ? 'Snoozing…' : `Snooze until ${dayMonth.format(d(until))}`}</button>
-            <button type="button" className="ghost small" disabled={busy} onClick={() => { setOpen(null); setError(null) }}>Cancel</button>
-          </div>
-        </form>
+
+      {t.snoozedUntil && (
+        <div>
+          <button type="button" className="ghost small" disabled={busy} onClick={async () => {
+            setBusy(true)
+            await unsnooze({ data: account })
+            await router.invalidate()
+            onDone()
+          }}>Unsnooze</button>
+        </div>
       )}
     </div>
   )
@@ -305,12 +389,11 @@ const methodOptions = labelOptions(methodLabel)
  * `paymentCents`), dated today and by bank transfer unless changed. Odd
  * amounts and notes go through the full form on the Rental or Finance Sale.
  */
-function QuickPayment({ task: t, today, record, onDone, onCancel }: {
+function QuickPayment({ task: t, today, record, onDone }: {
   task: PaymentTask
   today: string
   record: (values: RentPaymentValues) => Promise<{ ok: true } | { ok: false; errors: Record<string, string> }>
   onDone: () => Promise<void>
-  onCancel: () => void
 }) {
   const [paidOn, setPaidOn] = useState(today)
   const [method, setMethod] = useState<PaymentMethod>('bank_transfer')
@@ -340,12 +423,11 @@ function QuickPayment({ task: t, today, record, onDone, onCancel }: {
           {methodOptions.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
         </select>
       </div>
-      {error && <p className="urgent">{error}</p>}
-      <div className="row tight">
+      {error && <p className="field-error">{error}</p>}
+      <div>
         <button type="submit" className="small" disabled={busy || !paidOn}>
           {busy ? 'Recording…' : `Record ${formatMoney(t.paymentCents)} ${t.type === 'rent' ? 'rent' : 'instalment'}`}
         </button>
-        <button type="button" className="ghost small" disabled={busy} onClick={onCancel}>Cancel</button>
       </div>
     </form>
   )
@@ -364,9 +446,10 @@ function chipTitle(t: CalendarTask) {
  * dimmed but still show their tasks. Each cell lists up to MONTH_CELL_MAX
  * compact items; the day number and "+N more" open the Day view.
  */
-function MonthGrid({ date, from, to, today, tasks, dayLink }: {
+function MonthGrid({ date, from, to, today, tasks, dayLink, onSelect }: {
   date: string; from: string; to: string; today: string; tasks: CalendarTask[]
   dayLink: (day: string) => { view: CalendarView; date: string | undefined; overdue: boolean; upcoming: boolean }
+  onSelect: (t: CalendarTask) => void
 }) {
   const month = date.slice(0, 7)
   const inMonth = tasks.filter((t) => t.date.startsWith(month))
@@ -388,10 +471,12 @@ function MonthGrid({ date, from, to, today, tasks, dayLink }: {
             {shown.length > 0 && (
               <ul className="cal-chips">
                 {shown.map((t) => (
-                  <li key={taskKey(t)}>
-                    <TaskLink task={t} className={`cal-chip type-${t.type}${t.overdue ? ' overdue' : ''}${isPaymentTask(t) && t.snoozedUntil ? ' snoozed' : ''}`} title={chipTitle(t)}>
-                      {isPaymentTask(t) && t.snoozedUntil && '💤 '}{typeLabel[t.type]}{t.estimated && '*'} <span className="plate">{t.car.plate}</span>
-                    </TaskLink>
+                  <li key={selKey(t)}>
+                    <button type="button" className={`cal-chip ${stateClass(t)}`} title={chipTitle(t)} onClick={() => onSelect(t)} aria-haspopup="dialog">
+                      {isPaymentTask(t)
+                        ? <>{t.snoozedUntil && '💤 '}<span className="plate">{t.car.plate}</span> {formatMoney(t.amountCents)}</>
+                        : <>{typeLabel[t.type]}{t.estimated && '*'} <span className="plate">{t.car.plate}</span></>}
+                    </button>
                   </li>
                 ))}
               </ul>
