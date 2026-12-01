@@ -2,7 +2,7 @@ import { Link, createFileRoute, stripSearchParams, useRouter } from '@tanstack/r
 import { useServerFn } from '@tanstack/react-start'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
-  CALENDAR_VIEWS, datesBetween, isPaymentTask, isUpcomingPayment, overdueSince, stepDate, taskKey, weekDates,
+  CALENDAR_VIEWS, datesBetween, filterSuggestions, isPaymentTask, isUpcomingPayment, matchesQuery, overdueSince, stepDate, taskKey, weekDates,
   type CalendarTask, type CalendarView, type PaymentTask, type TaskType,
 } from '~/lib/calendar'
 import { addDays } from '~/lib/period'
@@ -12,13 +12,15 @@ import { clearSnooze, getCalendar, snoozePayment } from '~/server/calendar.funct
 import { recordFinancePayment } from '~/server/finance.functions'
 import { recordRentPayment } from '~/server/rentals.functions'
 import { Link as ButtonLink } from '~/components/ui/link'
+import { useSearchText } from '~/components/list-toolbar'
+import { ComboBox, Input, ListBox, ListBoxItem, Popover } from 'react-aria-components/ComboBox'
 
 export const Route = createFileRoute('/calendar')({
   validateSearch: calendarSearchSchema,
   search: { middlewares: [stripSearchParams(calendarSearchDefaults)] },
   pendingMs: Infinity, // keep the current view on screen while the next one loads
-  // Opening or closing the overdue panel, or showing upcoming payments, needs no
-  // reload: every overdue task and every payment in range comes with any view.
+  // Opening or closing the overdue panel, showing upcoming payments or filtering
+  // by text needs no reload: every overdue task and every payment in range comes with any view.
   loaderDeps: ({ search: { view, date } }) => ({ view, date }),
   loader: ({ deps }) => getCalendar({ data: deps }),
   head: () => ({ meta: [{ title: 'Calendar · Garage' }] }),
@@ -35,6 +37,7 @@ const monthYear = fmt({ month: 'long', year: 'numeric' })
 const d = (iso: string) => new Date(`${iso}T00:00:00Z`)
 
 const typeLabel: Record<TaskType, string> = { rego: 'Rego', service: 'Service', transmission: 'Transmission', rent: 'Rent', instalment: 'Instalment' }
+type CalendarSearch = { view: CalendarView; date: string | undefined; overdue: boolean; upcoming: boolean; q: string | undefined }
 const viewLabel: Record<CalendarView, string> = { day: 'Day', week: 'Week', month: 'Month' }
 /** Tasks shown in a month cell before the rest fold into "+N more". */
 const MONTH_CELL_MAX = 3
@@ -43,18 +46,20 @@ const MONTH_CELL_MAX = 3
 const selKey = (t: CalendarTask) => `${taskKey(t)}@${t.date}`
 
 function Calendar() {
-  const { view, overdue: panelOpen, upcoming } = Route.useSearch()
-  const { today, date, from, to, tasks: all, overdue } = Route.useLoaderData()
+  const { view, overdue: panelOpen, upcoming, q } = Route.useSearch()
+  const { today, date, from, to, tasks: loaded, overdue: allOverdue } = Route.useLoaderData()
+  const all = q ? loaded.filter((t) => matchesQuery(t, q)) : loaded
+  const overdue = q ? allOverdue.filter((t) => matchesQuery(t, q)) : allOverdue
   const tasks = upcoming ? all : all.filter((t) => !isUpcomingPayment(t, today))
   const [selected, setSelected] = useState<string | null>(null)
-  const open = selected == null ? null : [...all, ...overdue].find((t) => selKey(t) === selected) ?? null
+  const open = selected == null ? null : [...loaded, ...allOverdue].find((t) => selKey(t) === selected) ?? null
   const select = (t: CalendarTask) => setSelected(selKey(t))
 
   const title = view === 'day' ? longDay.format(d(date))
     : view === 'week' ? `${dayMonth.format(d(from))} – ${dayMonthYear.format(d(to))}`
     : monthYear.format(d(date))
   const nav = (target: string, v: CalendarView = view, open = panelOpen, up = upcoming) =>
-    ({ view: v, date: target === today ? undefined : target, overdue: open, upcoming: up })
+    ({ view: v, date: target === today ? undefined : target, overdue: open, upcoming: up, q })
   const showPanel = panelOpen && overdue.length > 0
 
   return (
@@ -85,7 +90,8 @@ function Calendar() {
 
       <div className="row between wrap">
         <h2 className="cal-title">{title}</h2>
-        <div className="row tight wrap">
+        <div className="row tight wrap cal-controls">
+          <CalendarFilter q={q} tasks={[...loaded, ...allOverdue]} />
           <Link
             to="/calendar" search={nav(date, view, panelOpen, !upcoming)} activeProps={{}} replace
             className={`cal-filter${upcoming ? ' on' : ''}`} role="switch" aria-checked={upcoming}
@@ -93,14 +99,16 @@ function Calendar() {
           >
             <span aria-hidden="true" className="cal-filter-box">{upcoming ? '✓' : ''}</span> Upcoming payments
           </Link>
-          <ButtonLink variant="outline" size="sm" to="/calendar" search={nav(stepDate(view, date, -1))} aria-label={`Previous ${view}`}>‹</ButtonLink>
-          <ButtonLink variant="outline" size="sm" to="/calendar" search={nav(today)}>Today</ButtonLink>
-          <ButtonLink variant="outline" size="sm" to="/calendar" search={nav(stepDate(view, date, 1))} aria-label={`Next ${view}`}>›</ButtonLink>
+          <div className="row tight">
+            <ButtonLink variant="outline" size="sm" to="/calendar" search={nav(stepDate(view, date, -1))} aria-label={`Previous ${view}`}>‹</ButtonLink>
+            <ButtonLink variant="outline" size="sm" to="/calendar" search={nav(today)}>Today</ButtonLink>
+            <ButtonLink variant="outline" size="sm" to="/calendar" search={nav(stepDate(view, date, 1))} aria-label={`Next ${view}`}>›</ButtonLink>
+          </div>
         </div>
       </div>
 
       {view === 'day' ? (
-        tasks.length === 0 ? <div className="panel muted">Nothing due on this day.</div> : <TaskList tasks={tasks} onSelect={select} />
+        tasks.length === 0 ? <div className="panel muted">{q ? `Nothing matches “${q}” on this day.` : 'Nothing due on this day.'}</div> : <TaskList tasks={tasks} onSelect={select} />
       ) : view === 'week' ? (
         <div className="cal-week">
           {weekDates(from).map((day) => {
@@ -114,7 +122,7 @@ function Calendar() {
               </section>
             )
           })}
-          {tasks.length === 0 && <div className="panel muted cal-week-empty">Nothing due this week.</div>}
+          {tasks.length === 0 && <div className="panel muted cal-week-empty">{q ? `Nothing matches “${q}” this week.` : 'Nothing due this week.'}</div>}
         </div>
       ) : (
         <MonthGrid date={date} from={from} to={to} today={today} tasks={tasks} dayLink={(day) => nav(day, 'day')} onSelect={select} />
@@ -137,6 +145,44 @@ function Calendar() {
       />
     )}
     </div>
+  )
+}
+
+/**
+ * The text filter with autocomplete: suggests plates, customers and renters
+ * from the loaded tasks. Free text still works; picking a suggestion applies
+ * it straight away.
+ */
+function CalendarFilter({ q, tasks }: { q: string | undefined; tasks: CalendarTask[] }) {
+  const [value, setValue, commit] = useSearchText('/calendar', q, 250)
+  const items = filterSuggestions(tasks, value).map((s) => ({ id: `${s.kind}:${s.value}`, ...s }))
+  return (
+    <ComboBox
+      aria-label="Filter" className="cal-search search-field"
+      inputValue={value} onInputChange={setValue} items={items}
+      allowsCustomValue allowsEmptyCollection={false} menuTrigger="input" selectedKey={null}
+      onSelectionChange={(id) => {
+        const hit = items.find((i) => i.id === id)
+        if (hit) commit(hit.value)
+      }}
+    >
+      <Input placeholder="Filter: plate, customer, rego…" onKeyDown={(e) => { if (e.key === 'Escape' && value && !e.defaultPrevented) commit('') }} />
+      {value && (
+        <button type="button" className="search-clear" aria-label="Clear filter" onClick={() => commit('')}>
+          <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" /></svg>
+        </button>
+      )}
+      <Popover className="select-popover cal-suggest" placement="bottom start">
+        <ListBox className="select-list">
+          {(i: (typeof items)[number]) => (
+            <ListBoxItem id={i.id} textValue={i.value} className="select-option cal-suggest-item">
+              <span className="cal-suggest-value">{i.kind === 'Plate' ? <span className="plate">{i.value}</span> : i.value}</span>
+              <span className="muted small">{i.kind} · {i.detail}</span>
+            </ListBoxItem>
+          )}
+        </ListBox>
+      </Popover>
+    </ComboBox>
   )
 }
 
@@ -224,7 +270,7 @@ function Contact({ phone }: { phone: string }) {
 function TaskDrawer({ task: t, onClose, dayLink }: {
   task: CalendarTask
   onClose: () => void
-  dayLink: { view: CalendarView; date: string | undefined; overdue: boolean; upcoming: boolean }
+  dayLink: CalendarSearch
 }) {
   const { today } = Route.useLoaderData()
   const ref = useRef<HTMLDialogElement>(null)
@@ -448,9 +494,10 @@ function chipTitle(t: CalendarTask) {
  */
 function MonthGrid({ date, from, to, today, tasks, dayLink, onSelect }: {
   date: string; from: string; to: string; today: string; tasks: CalendarTask[]
-  dayLink: (day: string) => { view: CalendarView; date: string | undefined; overdue: boolean; upcoming: boolean }
+  dayLink: (day: string) => CalendarSearch
   onSelect: (t: CalendarTask) => void
 }) {
+  const { q } = Route.useSearch()
   const month = date.slice(0, 7)
   const inMonth = tasks.filter((t) => t.date.startsWith(month))
   return (
@@ -485,7 +532,7 @@ function MonthGrid({ date, from, to, today, tasks, dayLink, onSelect }: {
           </section>
         )
       })}
-      {inMonth.length === 0 && <div className="panel muted cal-month-empty">Nothing due this month.</div>}
+      {inMonth.length === 0 && <div className="panel muted cal-month-empty">{q ? `Nothing matches “${q}” this month.` : 'Nothing due this month.'}</div>}
     </div>
   )
 }

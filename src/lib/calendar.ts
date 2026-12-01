@@ -82,6 +82,65 @@ export const isUpcomingPayment = (t: CalendarTask, today: string) =>
 /** When an overdue task first fell due: a payment follow-up sits on today but dates from its oldest unpaid due. */
 export const overdueSince = (t: CalendarTask) => (isPaymentTask(t) ? t.since ?? t.date : t.date)
 
+const squash = (v: string) => v.toLowerCase().replace(/\s+/g, '')
+
+/**
+ * The calendar's text filter: every word must match the task's plate, car,
+ * customer or renter name, phone, or type ("rent", "rego"…). Case and spaces
+ * don't matter, so "dn 76" finds DN76DQ. An empty query matches everything.
+ */
+export function matchesQuery(t: CalendarTask, query: string) {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+  if (!words.length) return true
+  const fields = [t.type, t.car.plate, t.car.name, ...(isPaymentTask(t) ? [t.customer.name, t.customer.phone] : [t.car.renterName, t.car.renterPhone])]
+    .filter((f): f is string => !!f)
+  const text = fields.join(' ').toLowerCase()
+  const packed = fields.map(squash).join('|')
+  return words.every((w) => text.includes(w)) || packed.includes(squash(query))
+}
+
+export interface FilterSuggestion {
+  /** What goes in the filter box when picked. */
+  value: string
+  kind: 'Plate' | 'Customer' | 'Renter'
+  /** The car for a plate; the plate(s) for a person. */
+  detail: string
+}
+
+/**
+ * Autocomplete for the calendar's filter: every plate, customer and renter in
+ * the loaded tasks, once each. Those starting with the typed text come first,
+ * then those containing it; case and spaces don't matter.
+ */
+export function filterSuggestions(tasks: readonly CalendarTask[], typed: string, limit = 8): FilterSuggestion[] {
+  const byKey = new Map<string, FilterSuggestion & { plates: Set<string> }>()
+  const add = (kind: FilterSuggestion['kind'], value: string, plate: string, car: string) => {
+    const key = `${kind}:${value.toLowerCase()}`
+    const hit = byKey.get(key) ?? { value, kind, detail: '', plates: new Set<string>() }
+    if (kind === 'Plate') hit.detail = car
+    else hit.plates.add(plate)
+    byKey.set(key, hit)
+  }
+  for (const t of tasks) {
+    add('Plate', t.car.plate, t.car.plate, t.car.name)
+    if (isPaymentTask(t)) add('Customer', t.customer.name, t.car.plate, t.car.name)
+    else if (t.car.renterName) add('Renter', t.car.renterName, t.car.plate, t.car.name)
+  }
+  const q = squash(typed)
+  const rank = (v: string) => {
+    const s = squash(v)
+    if (!q) return 1
+    if (s.startsWith(q) || v.toLowerCase().split(/\s+/).some((w) => w.startsWith(typed.trim().toLowerCase()))) return 0
+    return s.includes(q) ? 1 : -1
+  }
+  return [...byKey.values()]
+    .map((h) => ({ value: h.value, kind: h.kind, detail: h.kind === 'Plate' ? h.detail : [...h.plates].join(', '), r: rank(h.value) }))
+    .filter((h) => h.r >= 0 && squash(h.value) !== q)
+    .sort((a, b) => a.r - b.r || a.value.localeCompare(b.value))
+    .slice(0, limit)
+    .map(({ r: _r, ...h }) => h)
+}
+
 /** Unique within a day's tasks. */
 export const taskKey = (t: CalendarTask) => `${t.type}-${isPaymentTask(t) ? t.accountId : t.car.id}`
 
