@@ -508,6 +508,8 @@ export const calendarSearchSchema = z.object({
   overdue: z.boolean().default(false).catch(false),
   /** Show Rent and Instalments on their future due dates (follow-ups always show). */
   upcoming: z.boolean().default(true).catch(true),
+  /** Text filter over plate, car, customer or renter, phone and type. */
+  q: z.string().trim().max(100).optional().catch(undefined),
 })
 export const calendarSearchDefaults = { view: 'week', overdue: false, upcoming: true } as const
 

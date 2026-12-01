@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addMonths, calendarTasks, carTasks, isUpcomingPayment, paymentTasks, projectKmDate, stepDate, viewRange, type CalendarCar, type PaymentAccount } from './calendar'
+import { addMonths, calendarTasks, carTasks, filterSuggestions, isUpcomingPayment, matchesQuery, paymentTasks, projectKmDate, stepDate, viewRange, type CalendarCar, type PaymentAccount } from './calendar'
 import { maintenanceDue } from './maintenance'
 
 const today = '2026-11-30'
@@ -166,5 +166,29 @@ describe('paymentTasks', () => {
   it('sorts payments ahead of car work on the same day', () => {
     const tasks = calendarTasks([car({ regoExpiry: today })], today, [account({ paidCents: 90_000 })])
     expect(tasks.filter((t) => t.date === today).map((t) => t.type)).toEqual(['rent', 'rego'])
+  })
+})
+
+describe('matchesQuery', () => {
+  const pay = paymentTasks(account({ paidCents: 45_000 }), today)[0]!
+  it('matches plate, car, customer, phone and type, ignoring case and spaces', () => {
+    for (const q of ['', 'abc1', 'AB C1', '0400000', 'rent', 'Corolla', pay.customer.name.split(' ')[0]!, `rent ${pay.car.plate.slice(0, 3)}`]) {
+      expect(matchesQuery(pay, q), q).toBe(true)
+    }
+    expect(matchesQuery(pay, 'rego')).toBe(false)
+    expect(matchesQuery(pay, 'zzz')).toBe(false)
+  })
+})
+
+describe('filterSuggestions', () => {
+  const tasks = [
+    ...paymentTasks(account({ paidCents: 45_000 }), today),
+    ...paymentTasks(account({ id: 8, car: { id: 2, plate: 'XYZ789', name: '2019 Mazda 3' }, customer: { id: 4, name: 'Alex Sambo', phone: null } }), today),
+  ]
+  it('lists each plate and customer once, prefix matches first', () => {
+    expect(filterSuggestions(tasks, 'sam').map((s) => `${s.kind} ${s.value}`)).toEqual(['Customer Alex Sambo', 'Customer Sam Lee'])
+    expect(filterSuggestions(tasks, 'abc 1')).toEqual([{ value: 'ABC123', kind: 'Plate', detail: '2020 Toyota Corolla' }])
+    expect(filterSuggestions(tasks, 'Sam Lee')).toEqual([]) // already exactly what's typed
+    expect(filterSuggestions(tasks, '')).toHaveLength(4)
   })
 })
