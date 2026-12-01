@@ -74,7 +74,7 @@ const planOf = (f: Pick<FinanceSale, 'priceCents' | 'depositCents' | 'instalment
 export const scheduleOf = (f: FinanceSale): ScheduleRow[] =>
   financeSchedule(f.agreedOn, f.depositCents, f.instalmentCount, planOf(f))
 
-async function paidBySale(ids: number[]) {
+export async function paidBySale(ids: number[]) {
   const out = new Map<number, number>()
   if (ids.length === 0) return out
   for (const r of await db.all<{ id: number; cents: number }>(

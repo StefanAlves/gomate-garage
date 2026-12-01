@@ -506,8 +506,18 @@ export const calendarSearchSchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().catch(undefined),
   /** The overdue side panel is open. */
   overdue: z.boolean().default(false).catch(false),
+  /** Show Rent and Instalments on their future due dates (follow-ups always show). */
+  upcoming: z.boolean().default(false).catch(false),
 })
-export const calendarSearchDefaults = { view: 'day', overdue: false } as const
+export const calendarSearchDefaults = { view: 'day', overdue: false, upcoming: false } as const
+
+const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Pick a date')
+export const paymentAccountSchema = z.object({ type: z.enum(['rent', 'instalment']), id: z.coerce.number().int().positive() })
+/** Hide a payment follow-up until a later day. */
+export const snoozePaymentSchema = paymentAccountSchema.extend({
+  until: isoDay,
+  note: z.string().trim().max(200).transform((v) => v || null).nullable().default(null),
+})
 
 export const newRentalSearchSchema = z.object({
   car: z.coerce.number().int().positive().optional().catch(undefined),

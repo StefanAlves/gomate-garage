@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addMonths, calendarTasks, carTasks, projectKmDate, stepDate, viewRange, type CalendarCar } from './calendar'
+import { addMonths, calendarTasks, carTasks, isUpcomingPayment, paymentTasks, projectKmDate, stepDate, viewRange, type CalendarCar, type PaymentAccount } from './calendar'
 import { maintenanceDue } from './maintenance'
 
 const today = '2026-11-30'
@@ -108,5 +108,63 @@ describe('viewRange / stepDate', () => {
     expect(stepDate('month', '2028-03-31', -1)).toBe('2028-02-29')
     expect(stepDate('month', '2027-01-15', -1)).toBe('2026-12-15')
     expect(addMonths('2026-12-01', 13)).toBe('2028-01-01')
+  })
+})
+
+// Weekly $300 Rent from Mon 9 Nov: due 9, 16, 23, 30 Nov, then 7, 14 Dec.
+const account = (over: Partial<PaymentAccount> = {}): PaymentAccount => ({
+  type: 'rent', id: 7, open: true,
+  car: { id: 1, plate: 'ABC123', name: '2020 Toyota Corolla' },
+  customer: { id: 3, name: 'Sam Lee', phone: '0400 000 000' },
+  dues: ['2026-11-09', '2026-11-16', '2026-11-23', '2026-11-30', '2026-12-07', '2026-12-14'].map((dueOn) => ({ dueOn, amountCents: 30_000 })),
+  paidCents: 0,
+  paymentCents: 30_000,
+  ...over,
+})
+
+describe('paymentTasks', () => {
+  it('puts everything unpaid up to today in one overdue follow-up on today, dated from the oldest unpaid week', () => {
+    // Paid 1.5 weeks: half of 16 Nov, all of 23 and 30 Nov unpaid.
+    const [first, ...rest] = paymentTasks(account({ paidCents: 45_000 }), today)
+    expect(first).toMatchObject({ date: today, overdue: true, since: '2026-11-16', amountCents: 75_000 })
+    expect(rest.map((t) => [t.date, t.amountCents, t.overdue])).toEqual([['2026-12-07', 30_000, false], ['2026-12-14', 30_000, false]])
+  })
+
+  it('shows a payment due today as due, not overdue', () => {
+    expect(paymentTasks(account({ paidCents: 90_000 }), today)[0]).toMatchObject({ date: today, overdue: false, since: null, amountCents: 30_000 })
+  })
+
+  it('leaves out weeks already paid, including ahead', () => {
+    expect(paymentTasks(account({ paidCents: 150_000 }), today)).toMatchObject([{ date: '2026-12-14', amountCents: 30_000, overdue: false }])
+  })
+
+  it('has no upcoming dues once closed, only what is still owed', () => {
+    expect(paymentTasks(account({ open: false, paidCents: 150_000 }), today)).toEqual([])
+    expect(paymentTasks(account({ open: false, dues: [{ dueOn: '2026-11-20', amountCents: 10_000 }] }), today))
+      .toMatchObject([{ date: today, overdue: true, since: '2026-11-20', amountCents: 10_000 }])
+  })
+
+  it('moves a snoozed follow-up to its snooze day, not overdue, until that day comes', () => {
+    const snooze = { until: '2026-12-04', note: 'Paying Friday' }
+    const [t] = paymentTasks(account({ paidCents: 45_000, snooze }), today)
+    expect(t).toMatchObject({ date: '2026-12-04', overdue: false, since: '2026-11-16', snoozedUntil: '2026-12-04', snoozeNote: 'Paying Friday' })
+    expect(isUpcomingPayment(t!, today)).toBe(false)
+    expect(paymentTasks(account({ paidCents: 45_000, snooze }), '2026-12-04')[0]).toMatchObject({ date: '2026-12-04', overdue: true, snoozedUntil: null })
+  })
+
+  it('quick-pays the weekly Rent, or what is left owing when there is no Rent', () => {
+    expect(paymentTasks(account({ paidCents: 45_000 }), today)[0]).toMatchObject({ amountCents: 75_000, paymentCents: 30_000 })
+    expect(paymentTasks(account({ open: false, paymentCents: 0, dues: [{ dueOn: '2026-11-20', amountCents: 10_000 }] }), today)[0])
+      .toMatchObject({ paymentCents: 10_000 })
+  })
+
+  it('counts only plain future dues as upcoming', () => {
+    const tasks = paymentTasks(account({ paidCents: 90_000 }), today)
+    expect(tasks.map((t) => isUpcomingPayment(t, today))).toEqual([false, true, true])
+  })
+
+  it('sorts payments ahead of car work on the same day', () => {
+    const tasks = calendarTasks([car({ regoExpiry: today })], today, [account({ paidCents: 90_000 })])
+    expect(tasks.filter((t) => t.date === today).map((t) => t.type)).toEqual(['rent', 'rego'])
   })
 })

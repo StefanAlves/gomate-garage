@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 import { HeadContent, Link, Outlet, Scripts, createRootRoute, useRouterState } from '@tanstack/react-router'
+import { useEffect, useState } from 'react'
 import { getCurrentStaff } from '~/server/auth.functions'
 import appCss from '~/styles.css?url'
 
@@ -47,6 +48,16 @@ function RootDocument({ children }: { children: React.ReactNode }) {
 
 function RootLayout() {
   const staff = Route.useLoaderData()
+  const pathname = useRouterState({ select: (s) => s.location.pathname })
+  // Narrow screens collapse the nav behind a toggle; it closes on navigation.
+  const [menuOpen, setMenuOpen] = useState(false)
+  useEffect(() => setMenuOpen(false), [pathname])
+  useEffect(() => {
+    if (!menuOpen) return
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setMenuOpen(false)
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [menuOpen])
   const loading = useRouterState({ select: (s) => s.isLoading })
   // Same page, new search params (filters, sort, page): dim the old results.
   const refreshing = useRouterState({
@@ -57,9 +68,19 @@ function RootLayout() {
   return (
     <>
       {loading && <div className="nav-progress" role="progressbar" aria-label="Loading" />}
-      <header className="topbar">
+      <header className={menuOpen ? 'topbar open' : 'topbar'}>
         <Link to="/" className="brand">Garage</Link>
-        <nav>
+        <button
+          type="button"
+          className="menu-toggle ghost"
+          aria-expanded={menuOpen}
+          aria-controls="main-nav"
+          aria-label={menuOpen ? 'Close menu' : 'Open menu'}
+          onClick={() => setMenuOpen((o) => !o)}
+        >
+          <span aria-hidden="true" className="menu-icon" />
+        </button>
+        <nav id="main-nav">
           <Link to="/customers" activeProps={{ className: 'active' }}>Customers</Link>
           <Link to="/cars" activeProps={{ className: 'active' }}>Cars</Link>
           <Link to="/fleet" activeProps={{ className: 'active' }}>Fleet</Link>

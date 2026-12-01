@@ -1,6 +1,6 @@
-// The car work calendar (SPECs/calendar.md). Pure: dates are YYYY-MM-DD
-// strings in the garage's day. Every task comes from data the app already
-// keeps; nothing here is stored.
+// The car work and payments calendar (SPECs/calendar.md). Pure: dates are
+// YYYY-MM-DD strings in the garage's day, money is integer cents. Every task
+// comes from data the app already keeps; nothing here is stored.
 
 import type { MaintenanceDue, Reading } from './maintenance'
 import { recentKmPerDay } from './maintenance'
@@ -10,8 +10,11 @@ import type { CarPurpose, CarStatus } from './schemas'
 export const CALENDAR_VIEWS = ['day', 'week', 'month'] as const
 export type CalendarView = (typeof CALENDAR_VIEWS)[number]
 
-export const TASK_TYPES = ['rego', 'service', 'transmission'] as const
-export type TaskType = (typeof TASK_TYPES)[number]
+export const CAR_TASK_TYPES = ['rego', 'service', 'transmission'] as const
+export type CarTaskType = (typeof CAR_TASK_TYPES)[number]
+export const PAYMENT_TASK_TYPES = ['rent', 'instalment'] as const
+export type PaymentTaskType = (typeof PAYMENT_TASK_TYPES)[number]
+export type TaskType = CarTaskType | PaymentTaskType
 
 export interface CalendarCar {
   id: number
@@ -34,13 +37,99 @@ export interface CalendarCar {
 
 export type TaskCar = Pick<CalendarCar, 'id' | 'plate' | 'name' | 'rentalId' | 'renterName' | 'renterPhone'>
 
-export interface CalendarTask {
-  type: TaskType
+export interface CarTask {
+  type: CarTaskType
   date: string
   /** The date comes from projecting the Car's km/day to a km target. */
   estimated: boolean
   overdue: boolean
   car: TaskCar
+}
+
+/**
+ * A payment to collect: Rent on a Rental or an Instalment (or Deposit) on a
+ * Finance Sale. Upcoming ones sit on their due date. Anything unpaid from an
+ * earlier date becomes one follow-up on today, flagged overdue, until paid.
+ */
+export interface PaymentTask {
+  type: PaymentTaskType
+  date: string
+  estimated: false
+  overdue: boolean
+  /** The oldest unpaid due date, for a follow-up; null for one simply due on `date`. */
+  since: string | null
+  /** A snoozed follow-up sits on this day instead of today, and isn't overdue until then. */
+  snoozedUntil: string | null
+  snoozeNote: string | null
+  /** Still unpaid: for a follow-up, everything owed as of today. */
+  amountCents: number
+  /** What one quick payment records: the weekly Rent or the Instalment, or for a returned Rental what's left owing. */
+  paymentCents: number
+  /** The Rental or Finance Sale. */
+  accountId: number
+  car: { id: number; plate: string; name: string }
+  customer: { id: number; name: string; phone: string | null }
+}
+
+export type CalendarTask = CarTask | PaymentTask
+
+export const isPaymentTask = (t: CalendarTask): t is PaymentTask => t.type === 'rent' || t.type === 'instalment'
+
+/** A Rent or Instalment simply due on a later day: hidden unless the calendar asks for upcoming payments. */
+export const isUpcomingPayment = (t: CalendarTask, today: string) =>
+  isPaymentTask(t) && t.since == null && t.snoozedUntil == null && t.date > today
+
+/** When an overdue task first fell due: a payment follow-up sits on today but dates from its oldest unpaid due. */
+export const overdueSince = (t: CalendarTask) => (isPaymentTask(t) ? t.since ?? t.date : t.date)
+
+/** Unique within a day's tasks. */
+export const taskKey = (t: CalendarTask) => `${t.type}-${isPaymentTask(t) ? t.accountId : t.car.id}`
+
+export interface PaymentAccount {
+  type: PaymentTaskType
+  id: number
+  /** More payments fall due: an active Rental or Finance Sale. */
+  open: boolean
+  car: PaymentTask['car']
+  customer: PaymentTask['customer']
+  /** Every amount due, up to at least the end of the viewed range. */
+  dues: readonly { dueOn: string; amountCents: number }[]
+  paidCents: number
+  /** The usual payment: the weekly Rent or the Instalment (capped at the balance). 0 when none, e.g. a returned Rental. */
+  paymentCents: number
+  snooze?: { until: string; note: string | null } | null
+}
+
+/**
+ * Payments cover the oldest dues first. Whatever is left unpaid from before
+ * today, plus anything due today, is one follow-up on today (or, while
+ * snoozed, on the snooze day); later dues (open accounts only) each sit on
+ * their own date.
+ */
+export function paymentTasks(a: PaymentAccount, today: string): PaymentTask[] {
+  let left = a.paidCents
+  const unpaid = [...a.dues]
+    .sort((x, y) => x.dueOn.localeCompare(y.dueOn))
+    .map((d) => {
+      const covered = Math.max(0, Math.min(left, d.amountCents))
+      left -= covered
+      return { dueOn: d.dueOn, amountCents: d.amountCents - covered }
+    })
+    .filter((d) => d.amountCents > 0)
+  const task = (date: string, amountCents: number, since: string | null): PaymentTask => ({
+    type: a.type, date, estimated: false, overdue: since != null, since, snoozedUntil: null, snoozeNote: null,
+    amountCents, paymentCents: a.paymentCents > 0 ? a.paymentCents : amountCents, accountId: a.id, car: a.car, customer: a.customer,
+  })
+  const tasks: PaymentTask[] = []
+  const now = unpaid.filter((d) => d.dueOn <= today)
+  if (now.length) {
+    const since = now[0]!.dueOn < today ? now[0]!.dueOn : null
+    const followUp = task(today, now.reduce((sum, d) => sum + d.amountCents, 0), since)
+    const snooze = a.snooze && a.snooze.until > today ? a.snooze : null
+    tasks.push(snooze ? { ...followUp, date: snooze.until, overdue: false, snoozedUntil: snooze.until, snoozeNote: snooze.note } : followUp)
+  }
+  if (a.open) for (const d of unpaid) if (d.dueOn > today) tasks.push(task(d.dueOn, d.amountCents, null))
+  return tasks
 }
 
 /**
@@ -58,7 +147,7 @@ export function projectKmDate(targetKm: number, readings: readonly Reading[], to
 }
 
 /** The earlier of a date-based and a km-based due, preferring the date on a tie. */
-function earliest(type: TaskType, car: TaskCar, today: string, byDate: string | null, byKm: { date: string; pastKm: boolean } | null): CalendarTask | null {
+function earliest(type: CarTaskType, car: TaskCar, today: string, byDate: string | null, byKm: { date: string; pastKm: boolean } | null): CarTask | null {
   const useKm = byKm != null && (byDate == null || byKm.date < byDate)
   const date = useKm ? byKm.date : byDate
   if (!date) return null
@@ -66,7 +155,7 @@ function earliest(type: TaskType, car: TaskCar, today: string, byDate: string | 
 }
 
 /** Every dated task for one Car. Sold Cars have none. */
-export function carTasks(c: CalendarCar, today: string): CalendarTask[] {
+export function carTasks(c: CalendarCar, today: string): CarTask[] {
   if (c.status === 'sold') return []
   const car: TaskCar = { id: c.id, plate: c.plate, name: c.name, rentalId: c.rentalId, renterName: c.renterName, renterPhone: c.renterPhone }
   const project = (km: number | null) => (km == null ? null : projectKmDate(km, c.readings, today))
@@ -80,12 +169,11 @@ export function carTasks(c: CalendarCar, today: string): CalendarTask[] {
   return tasks.filter((t) => t != null)
 }
 
-const typeOrder: Record<TaskType, number> = { service: 0, transmission: 1, rego: 2 }
+const typeOrder: Record<TaskType, number> = { rent: 0, instalment: 1, service: 2, transmission: 3, rego: 4 }
 
-/** All tasks, by date, then type, then plate. */
-export function calendarTasks(cars: readonly CalendarCar[], today: string) {
-  return cars
-    .flatMap((c) => carTasks(c, today))
+/** All tasks, by date, then type, then plate. Payments come first: they're the calls to make. */
+export function calendarTasks(cars: readonly CalendarCar[], today: string, accounts: readonly PaymentAccount[] = []): CalendarTask[] {
+  return [...cars.flatMap((c) => carTasks(c, today)), ...accounts.flatMap((a) => paymentTasks(a, today))]
     .sort((a, b) => a.date.localeCompare(b.date) || typeOrder[a.type] - typeOrder[b.type] || a.car.plate.localeCompare(b.car.plate))
 }
 

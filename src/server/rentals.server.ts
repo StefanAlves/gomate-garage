@@ -90,7 +90,7 @@ const from = `FROM rentals r JOIN customers c ON c.id = r.customer_id JOIN cars 
 
 // ---- Summaries ---------------------------------------------------------------
 
-interface Money {
+export interface Money {
   rentPaidCents: number
   bondReceivedCents: number
   bondReturnedCents: number
@@ -98,10 +98,10 @@ interface Money {
   otherDeductionsCents: number
 }
 
-const noMoney: Money = { rentPaidCents: 0, bondReceivedCents: 0, bondReturnedCents: 0, bondAppliedCents: 0, otherDeductionsCents: 0 }
+export const noMoney: Money = { rentPaidCents: 0, bondReceivedCents: 0, bondReturnedCents: 0, bondAppliedCents: 0, otherDeductionsCents: 0 }
 
 /** Rates and money for a set of rentals, keyed by rental id. */
-async function loadFacts(ids: number[]) {
+export async function loadFacts(ids: number[]) {
   const rates = new Map<number, RentRate[]>()
   const money = new Map<number, Money>()
   if (ids.length === 0) return { rates, money }

@@ -1,3 +1,4 @@
+import { useRef } from 'react'
 import { chargeInputSchema, type ChargeKind, type ChargeValues } from '~/lib/schemas'
 import { centsToInput, chargeStatusLabel, labelOptions } from '~/lib/format'
 import type { Charge } from '~/server/charges.server'
@@ -17,6 +18,7 @@ export function ChargeForm({
   options,
   initial,
   carId,
+  holderOn,
   today,
   onSubmit,
   onSuccess,
@@ -25,19 +27,27 @@ export function ChargeForm({
   kind: ChargeKind
   options: PickerOptions
   initial?: Charge
-  /** A new charge's vehicle (the car page). Its current renter / buyer becomes the customer. */
+  /** The car page's vehicle; the vehicle field is hidden. */
   carId?: number
+  /**
+   * Who had `carId` on a day. A new charge's customer follows the offence /
+   * travel date until staff pick one themselves.
+   */
+  holderOn?: (date: string) => number | null
   today: string
   onSubmit: (values: ChargeValues) => Promise<Result<{ id: number }>>
   onSuccess: () => void | Promise<void>
   onCancel: () => void
 }) {
-  const holderId = carId == null ? null : options.cars.find((c) => c.id === carId)?.holderId
+  const startDate = initial?.incurredOn ?? today
+  const holderId = carId == null ? null : holderOn ? holderOn(startDate) : options.cars.find((c) => c.id === carId)?.holderId
+  // The customer last filled in from the date; a different value means staff chose it.
+  const suggested = useRef(idStr(holderId))
   const { form, formError, onSubmit: handle } = useSchemaForm({
     schema: chargeInputSchema,
     defaultValues: {
       kind: kind as string,
-      incurredOn: initial?.incurredOn ?? today,
+      incurredOn: startDate,
       dueOn: initial?.dueOn ?? '',
       carId: idStr(initial ? initial.carId : carId),
       customerId: idStr(initial ? initial.customerId : holderId),
@@ -57,9 +67,19 @@ export function ChargeForm({
 
   return (
     <form className="form form-grid" onSubmit={handle} noValidate>
-      <form.AppField name="incurredOn">{(f) => <f.TextField label={fine ? 'Offence date' : 'Travel date'} type="date" required />}</form.AppField>
-      <form.AppField name="dueOn">{(f) => <f.TextField label="Due date" type="date" />}</form.AppField>
       <form.AppField
+        name="incurredOn"
+        listeners={{
+          onChange: ({ value }) => {
+            if (initial || !holderOn || !value) return
+            if (form.getFieldValue('customerId') !== suggested.current) return
+            suggested.current = idStr(holderOn(value))
+            form.setFieldValue('customerId', suggested.current)
+          },
+        }}
+      >{(f) => <f.TextField label={fine ? 'Offence date' : 'Travel date'} type="date" required />}</form.AppField>
+      <form.AppField name="dueOn">{(f) => <f.TextField label="Due date" type="date" />}</form.AppField>
+      {carId == null && <form.AppField
         name="carId"
         listeners={{
           onChange: ({ value }) => {
@@ -69,8 +89,8 @@ export function ChargeForm({
         }}
       >
         {(f) => <f.SelectField label="Vehicle (rego)" options={carOptions} emptyLabel="Unknown vehicle" />}
-      </form.AppField>
-      <form.AppField name="customerId">{(f) => <f.SelectField label="Customer" options={customerOptions} emptyLabel="Unknown" />}</form.AppField>
+      </form.AppField>}
+      <form.AppField name="customerId">{(f) => <f.SelectField label="Customer" className={carId == null ? undefined : 'span-all'} options={customerOptions} emptyLabel="Unknown" />}</form.AppField>
       {fine && (
         <form.AppField name="offenceType">{(f) => <f.TextField label="Offence type" className="span-all" placeholder="e.g. Exceed speed limit" />}</form.AppField>
       )}

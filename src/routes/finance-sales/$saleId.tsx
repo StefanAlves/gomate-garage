@@ -1,13 +1,14 @@
 import { Link, createFileRoute, notFound, useRouter } from '@tanstack/react-router'
 import { useServerFn } from '@tanstack/react-start'
 import { useState } from 'react'
-import { defaultFinanceSaleInputSchema, financePaymentInputSchema, idSchema, type PaymentMethod } from '~/lib/schemas'
-import { centsToInput, formatDate, formatMoney, labelOptions, methodLabel } from '~/lib/format'
+import { defaultFinanceSaleInputSchema, idSchema, type PaymentMethod } from '~/lib/schemas'
+import { formatDate, formatMoney, labelOptions, methodLabel } from '~/lib/format'
 import {
   defaultFinanceSale, getFinanceSale, payoffFinanceSale, recordFinancePayment, updateFinanceNotes,
 } from '~/server/finance.functions'
 import { ArrearsCell, FinanceStatusBadge } from '~/components/finance-table'
 import { FieldShell, FormError, useSchemaForm } from '~/components/form'
+import { PaymentForm as SharedPaymentForm } from '~/components/payment-form'
 
 export const Route = createFileRoute('/finance-sales/$saleId')({
   loader: ({ params }) => {
@@ -165,29 +166,11 @@ function FinanceSalePage() {
 function PaymentForm({ onDone, onCancel }: { onDone: (completed: boolean) => Promise<void>; onCancel: () => void }) {
   const { sale, today } = Route.useLoaderData()
   const record = useServerFn(recordFinancePayment)
-  const suggested = Math.min(sale.instalmentCents || sale.balanceCents, sale.balanceCents)
-  const { form, formError, onSubmit } = useSchemaForm({
-    schema: financePaymentInputSchema,
-    defaultValues: { paidOn: today, amount: centsToInput(suggested), method: '', notes: '' },
-    submit: (values) => record({ data: { id: sale.id, values } }),
-    onSuccess: ({ completed }) => onDone(completed),
-  })
   return (
-    <form className="form form-grid" onSubmit={onSubmit} noValidate>
-      <form.AppField name="paidOn">{(f) => <f.TextField label="Date" type="date" required />}</form.AppField>
-      <form.AppField name="amount">
-        {(f) => <f.TextField label="Amount ($)" hint={`max ${formatMoney(sale.balanceCents)}`} type="number" inputMode="decimal" min={0} step="0.01" required />}
-      </form.AppField>
-      <form.AppField name="method">{(f) => <f.SelectField label="Method" options={methodOptions} emptyLabel="—" />}</form.AppField>
-      <form.AppField name="notes">{(f) => <f.TextField label="Notes" hint="optional" />}</form.AppField>
-      <div className="span-all stack tight">
-        <FormError error={formError} />
-        <div className="row">
-          <form.AppForm><form.SubmitButton label="Record payment" /></form.AppForm>
-          <button type="button" className="ghost" onClick={onCancel}>Cancel</button>
-        </div>
-      </div>
-    </form>
+    <SharedPaymentForm
+      today={today} suggestedCents={Math.min(sale.instalmentCents || sale.balanceCents, sale.balanceCents)} maxCents={sale.balanceCents}
+      submit={(values) => record({ data: { id: sale.id, values } })} onDone={({ completed }) => onDone(completed)} onCancel={onCancel}
+    />
   )
 }
 

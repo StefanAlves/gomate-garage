@@ -444,6 +444,21 @@ export const migrations: string[] = [
   `
   ALTER TABLE cars ADD COLUMN tracker_apn TEXT;
   `,
+
+  // 13: a snoozed payment follow-up on the calendar: hidden until its `until` date,
+  //     with an optional note ("promised to pay Friday"). One per Rental or
+  //     Finance Sale; snoozing again replaces it.
+  `
+  CREATE TABLE payment_snoozes (
+    id              INTEGER PRIMARY KEY,
+    rental_id       INTEGER UNIQUE REFERENCES rentals(id) ON DELETE CASCADE,
+    finance_sale_id INTEGER UNIQUE REFERENCES finance_sales(id) ON DELETE CASCADE,
+    until           TEXT NOT NULL,
+    note            TEXT,
+    created_at      TEXT NOT NULL DEFAULT (${now}),
+    CHECK ((rental_id IS NULL) <> (finance_sale_id IS NULL))
+  );
+  `,
 ]
 
 // ---- Runner -----------------------------------------------------------------
