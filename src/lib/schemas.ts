@@ -501,15 +501,15 @@ export const maintenanceListSearchSchema = z.object({
 export const maintenanceListSearchDefaults = maintenanceListSearchSchema.parse({})
 
 export const calendarSearchSchema = z.object({
-  view: z.enum(['day', 'week', 'month']).default('day').catch('day'),
+  view: z.enum(['day', 'week', 'month']).default('week').catch('week'),
   /** The day shown, or any day in the week or month shown; today when absent. */
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().catch(undefined),
   /** The overdue side panel is open. */
   overdue: z.boolean().default(false).catch(false),
   /** Show Rent and Instalments on their future due dates (follow-ups always show). */
-  upcoming: z.boolean().default(false).catch(false),
+  upcoming: z.boolean().default(true).catch(true),
 })
-export const calendarSearchDefaults = { view: 'day', overdue: false, upcoming: false } as const
+export const calendarSearchDefaults = { view: 'week', overdue: false, upcoming: true } as const
 
 const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Pick a date')
 export const paymentAccountSchema = z.object({ type: z.enum(['rent', 'instalment']), id: z.coerce.number().int().positive() })
