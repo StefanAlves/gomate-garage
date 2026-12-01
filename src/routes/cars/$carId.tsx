@@ -5,6 +5,7 @@ import { useServerFn } from '@tanstack/react-start'
 import { useState } from 'react'
 import { carTabSearchSchema, idSchema, type CAR_TABS, type ChargeKind, type TransactionCategory } from '~/lib/schemas'
 import { garageToday } from '~/lib/period'
+import { holderOn } from '~/lib/holder'
 import {
   carName, carPurposeLabel, carStatusLabel, categoryLabel, chargeStatusLabel, formatDate, formatKm, formatMoney,
   formatMoneyShort, formatPercent, formatSigned, methodLabel,
@@ -15,7 +16,7 @@ import {
 } from '~/server/fleet.functions'
 import type { Transaction } from '~/server/transactions.server'
 import { TransactionForm } from '~/components/transaction-form'
-import { ChargeForm } from '~/components/charge-form'
+import { ChargeForm, type PickerOptions } from '~/components/charge-form'
 import { rentalsForCar } from '~/server/rentals.functions'
 import { financeSalesForCar } from '~/server/finance.functions'
 import { deleteReading, deleteService, getMaintenance } from '~/server/maintenance.functions'
@@ -428,7 +429,7 @@ function StockTab() {
 type ChargePanel = { mode: 'new'; kind: ChargeKind } | { mode: 'edit'; charge: Charge } | null
 
 function ChargesTab() {
-  const { car, records, options, today } = Route.useLoaderData()
+  const { car, records, rentals, sales, options, today } = Route.useLoaderData()
   const { charges } = records
   const router = useRouter()
   const create = useServerFn(createCharge)
@@ -441,6 +442,16 @@ function ChargesTab() {
   }
   const total = charges.reduce((sum, c) => sum + c.amountCents, 0)
   const kind = editing?.mode === 'new' ? editing.kind : editing?.charge.kind
+  // Only people who have had this car: its renters and finance buyers (plus an
+  // edited charge's existing customer, so it isn't silently dropped).
+  const customers = new Map<number, PickerOptions['customers'][number]>()
+  for (const r of [...rentals, ...sales]) customers.set(r.customerId, { id: r.customerId, name: r.customerName, phone: r.customerPhone })
+  const editedCustomer = editing?.mode === 'edit' ? editing.charge.customerId : null
+  if (editedCustomer != null && !customers.has(editedCustomer)) {
+    const c = options.customers.find((o) => o.id === editedCustomer)
+    if (c) customers.set(c.id, c)
+  }
+  const carOptions = { cars: options.cars, customers: [...customers.values()] }
   return (
     <section className="panel stack">
       <div className="row between wrap">
@@ -456,10 +467,11 @@ function ChargesTab() {
           <ChargeForm
             key={editing.mode === 'new' ? `new-${kind}` : editing.charge.id}
             kind={kind}
-            options={options}
+            options={carOptions}
             today={today}
             initial={editing.mode === 'edit' ? editing.charge : undefined}
             carId={car.id}
+            holderOn={(date) => holderOn(date, rentals, sales)}
             onSubmit={(values) => (editing.mode === 'new' ? create({ data: values }) : update({ data: { id: editing.charge.id, values } }))}
             onSuccess={done}
             onCancel={() => setEditing(null)}

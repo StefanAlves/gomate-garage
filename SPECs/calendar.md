@@ -1,6 +1,6 @@
 # Car Work Calendar
 
-Status: built (2026-11-30, branch `feat/calendar`); Month view added 2026-11-30 (branch `feat/calendar-month`)
+Status: built (2026-11-30, branch `feat/calendar`); Month view added 2026-11-30 (branch `feat/calendar-month`); payment tasks added 2026-12-01
 Date: 2026-11-30
 Related: GLOSSARY.md, SPECs/maintenance.md
 
@@ -25,6 +25,10 @@ A calendar at `/calendar` showing the car work the app already knows about, by D
 8. As staff, I want a badge with how many tasks are overdue as of today, whatever day, week or month I'm viewing, so that I know something has slipped.
 8a. As staff, I want clicking that badge to open a side panel listing every overdue task, oldest first, so that I can work through them and jump to each one.
 9. As staff, I want a Calendar link in the main navigation, so that I can get to it in one click.
+10. As staff, I want every Customer behind on Rent or Instalments to show on today as a follow-up, with how much is unpaid, since when, and their phone and WhatsApp, so that I can chase them every day until they pay.
+11. As staff, I want to turn on upcoming Rent and Instalments on their due dates (off by default), so that I can see who should pay on a given day without cluttering the calendar.
+12a. As staff, I want to record a week's Rent or an Instalment from the calendar in one tap, with no amount to type, so that logging the usual payment takes no effort.
+12. As staff, I want to snooze a payment follow-up until a later day with a short note ("promised to pay Friday"), so that I don't chase someone who has already agreed when they'll pay.
 
 ## Implementation Decisions
 
@@ -38,6 +42,14 @@ A calendar at `/calendar` showing the car work the app already knows about, by D
   - **Service, Sale Cars:** placed on the hand-typed `next_service_date`.
   - **Transmission:** placed on the earlier of `next_transmission_date` and the projected km date for `next_transmission_km`, using the same km/day rule. Projection needs readings, so in practice only Rental Cars have it. A Sale Car uses the date alone.
 - **No date, no item.** Cars with no rego date, no service interval, or blank transmission fields are left off. Other pages already flag these.
+- **Payment tasks** (Rent on a Rental, Deposit and Instalments on a Finance Sale; `paymentTasks` in `src/lib/calendar.ts`). Payments cover the oldest dues first, as on the Finance Sale schedule.
+  - **Follow-up:** whatever is still unpaid from before today, plus anything due today, is one task per Rental or Finance Sale placed on today. It is overdue when any of it fell due before today, and shows the amount and "Unpaid since <oldest unpaid due date>". It moves to each new today until paid, so today's Day view is the daily chase list.
+  - **Upcoming:** each later due date of an active Rental or Finance Sale, for its unpaid amount. Weeks already paid ahead are left off.
+  - **Returned Rentals** still owed money get a follow-up: their non-Rent deductions fall due on the Return date and Bond kept counts as paid, matching the Rental's `owedCents`. Completed and Defaulted Finance Sales get none.
+  - **Upcoming payments filter:** plain future dues are hidden unless the search param `upcoming` is on (default off). It's filtered client-side, so toggling doesn't reload. Follow-ups, snoozed ones and payments due today always show.
+  - **Snooze** (table `payment_snoozes`, migration 13: one row per Rental or Finance Sale, `until` and an optional note). A snoozed follow-up sits on its `until` day instead of today, marked 💤 with the note, and isn't counted overdue until then. On that day it's back to a normal overdue follow-up. Snoozing again replaces the earlier snooze; Unsnooze deletes it. Quick picks are tomorrow, 3 days and 1 week, or any later date. A snooze doesn't lift early if more falls due meanwhile, and paying in full removes the follow-up whatever the snooze says.
+  - **Record payment** on every payment task (follow-up, snoozed or upcoming) is a one-tap quick action: it always records one weekly Rent or one Instalment (`paymentCents`: the Rent in effect today, or the Instalment capped at the remaining balance; for a returned Rental, what's left owing). The only fields are the date (default today) and method (default Bank transfer); no amount to edit and no notes. Odd amounts and notes go through the full form on the Rental or Finance Sale page, which also defaults to Bank transfer. It records through the same server functions, so a Finance Sale still refuses more than its balance. On save the calendar reloads: the follow-up shrinks by one payment, or goes when it's covered.
+  - Payment items link to the Rental or Finance Sale (where payments are recorded) and show the Customer with phone and WhatsApp. On a day they come before car work.
 - **Overdue:** an item dated before today, or a Car already past a km target. With no km/day pace to place it, that item sits on today. The badge counts these as of today, whatever range is on screen, and is hidden at zero. Clicking it toggles the overdue panel. Overdue items also still appear on their original dates.
 
 ### Modules
@@ -66,11 +78,13 @@ A calendar at `/calendar` showing the car work the app already knows about, by D
   - the overdue count ignores the viewed range;
   - Monday-start week ranges across month and year boundaries;
   - month ranges as whole weeks (4-week and 6-week months, a month running into the next year);
-  - month steps clamping to shorter months, leap years, and crossing years.
+  - month steps clamping to shorter months, leap years, and crossing years;
+  - payments: one follow-up on today for everything unpaid, dated from the oldest unpaid due; due today is not overdue; paid-ahead weeks left off; closed accounts show only what's still owed; a snoozed follow-up moves to its snooze day and returns overdue on that day; snoozing again replaces, and unsnoozing restores.
 
 ## Out of Scope
 
 - Manual tasks (a possible later step).
-- Fines, tolls, Rent and Instalments.
+- Fines and tolls.
+- A history of calls or snoozes per Customer (only the current snooze is kept).
 - Assigning tasks to staff.
 - Listing Cars that have no dates.

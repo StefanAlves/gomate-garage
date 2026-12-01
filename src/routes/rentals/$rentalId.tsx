@@ -1,9 +1,9 @@
 import { Link, createFileRoute, notFound, useRouter } from '@tanstack/react-router'
 import { useServerFn } from '@tanstack/react-start'
 import { useState } from 'react'
-import { idSchema, rentChangeInputSchema, rentPaymentInputSchema } from '~/lib/schemas'
+import { idSchema, rentChangeInputSchema } from '~/lib/schemas'
 import {
-  categoryLabel, centsToInput, deductionKindLabel, formatDate, formatMoney, labelOptions, methodLabel,
+  categoryLabel, centsToInput, deductionKindLabel, formatDate, formatMoney, methodLabel,
 } from '~/lib/format'
 import { adjustRent, getRental, recordRentPayment } from '~/server/rentals.functions'
 import { OwedCell, RentalStatusBadge } from '~/components/rental-table'
@@ -11,6 +11,7 @@ import { ReturnRental } from '~/components/return-rental'
 import { getMaintenance } from '~/server/maintenance.functions'
 import { DueDate, DueKm, MaintenanceBadge, OdometerValue, ReadingForm } from '~/components/maintenance'
 import { FormError, useSchemaForm } from '~/components/form'
+import { PaymentForm as SharedPaymentForm } from '~/components/payment-form'
 
 export const Route = createFileRoute('/rentals/$rentalId')({
   loader: async ({ params }) => {
@@ -25,7 +26,6 @@ export const Route = createFileRoute('/rentals/$rentalId')({
 })
 
 type Panel = 'payment' | 'rent' | 'return' | 'reading' | null
-const methodOptions = labelOptions(methodLabel)
 
 function RentalPage() {
   const { rental, rates, payments, deductions, today, maintenance } = Route.useLoaderData()
@@ -206,29 +206,11 @@ function RentalPage() {
 function PaymentForm({ onDone, onCancel }: { onDone: () => Promise<void>; onCancel: () => void }) {
   const { rental, today } = Route.useLoaderData()
   const record = useServerFn(recordRentPayment)
-  const suggested = rental.status === 'active' ? rental.weeklyCents : Math.max(rental.owedCents, 0)
-  const { form, formError, onSubmit } = useSchemaForm({
-    schema: rentPaymentInputSchema,
-    defaultValues: { paidOn: today, amount: centsToInput(suggested || null), method: '', notes: '' },
-    submit: (values) => record({ data: { id: rental.id, values } }),
-    onSuccess: onDone,
-  })
   return (
-    <form className="form form-grid" onSubmit={onSubmit} noValidate>
-      <form.AppField name="paidOn">{(f) => <f.TextField label="Date" type="date" required />}</form.AppField>
-      <form.AppField name="amount">
-        {(f) => <f.TextField label="Amount ($)" type="number" inputMode="decimal" min={0} step="0.01" required />}
-      </form.AppField>
-      <form.AppField name="method">{(f) => <f.SelectField label="Method" options={methodOptions} emptyLabel="—" />}</form.AppField>
-      <form.AppField name="notes">{(f) => <f.TextField label="Notes" hint="optional" />}</form.AppField>
-      <div className="span-all stack tight">
-        <FormError error={formError} />
-        <div className="row">
-          <form.AppForm><form.SubmitButton label="Record payment" /></form.AppForm>
-          <button type="button" className="ghost" onClick={onCancel}>Cancel</button>
-        </div>
-      </div>
-    </form>
+    <SharedPaymentForm
+      today={today} suggestedCents={rental.status === 'active' ? rental.weeklyCents : Math.max(rental.owedCents, 0)}
+      submit={(values) => record({ data: { id: rental.id, values } })} onDone={onDone} onCancel={onCancel}
+    />
   )
 }
 
