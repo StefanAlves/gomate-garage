@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { carAirtagInputSchema } from './schemas'
 import { formatAgo, locationState, matchTrackers, normalizePlate, smsLink, trackerSmsCommands, type TrackerDevice, type TrackerPosition } from './tracking'
 
 const now = new Date('2026-11-16T10:00:00Z')
@@ -83,5 +84,17 @@ describe('one-tap setup texts', () => {
   it('opens messages to the SIM number with the command typed', () => {
     expect(smsLink('0412 345 678', 'SERVER,0,1.2.3.4,5023,0#')).toBe('sms:0412345678?&body=SERVER%2C0%2C1.2.3.4%2C5023%2C0%23')
     expect(smsLink('+61 412-345-678')).toBe('sms:+61412345678')
+  })
+})
+
+describe('carAirtagInputSchema', () => {
+  it('tidies the serial number and blanks become null', () => {
+    expect(carAirtagInputSchema.parse({ airtagName: ' ABC123 AirTag ', airtagSerial: 'h6xy z123 45ab', airtagLocation: '' }))
+      .toEqual({ airtagName: 'ABC123 AirTag', airtagSerial: 'H6XYZ12345AB', airtagLocation: null })
+    expect(carAirtagInputSchema.parse({ airtagName: '', airtagSerial: '', airtagLocation: '' }))
+      .toEqual({ airtagName: null, airtagSerial: null, airtagLocation: null })
+  })
+  it('rejects a serial that is not letters and digits', () => {
+    expect(carAirtagInputSchema.safeParse({ airtagSerial: 'H6-XYZ!' }).success).toBe(false)
   })
 })

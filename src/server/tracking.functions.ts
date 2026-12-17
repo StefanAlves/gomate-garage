@@ -1,7 +1,7 @@
 import { notFound } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
-import { idSchema, updateCarTrackerSchema } from '~/lib/schemas'
-import { updateCarTracker as saveCarTracker } from './cars.server'
+import { idSchema, updateCarAirtagSchema, updateCarTrackerSchema } from '~/lib/schemas'
+import { updateCarAirtag as saveCarAirtag, updateCarTracker as saveCarTracker } from './cars.server'
 import { isUniqueViolation } from './db.server'
 import { fleetLocations, pushCarTracker, type TraccarOutcome } from './tracking.server'
 
@@ -35,3 +35,11 @@ export const updateCarTracker = createServerFn({ method: 'POST' })
 export const retryCarTrackerSync = createServerFn({ method: 'POST' })
   .validator(idSchema)
   .handler(({ data }) => pushCarTracker(data.id))
+
+/** The AirTag hidden in the car (Location tab). A reference only: Find My has no API. */
+export const updateCarAirtag = createServerFn({ method: 'POST' })
+  .validator(updateCarAirtagSchema)
+  .handler(async ({ data }): Promise<Result<{ id: number }>> => {
+    if (!await saveCarAirtag(data.id, data.values)) throw notFound()
+    return { ok: true, value: { id: data.id } }
+  })
