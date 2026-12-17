@@ -251,6 +251,21 @@ export const carTrackerInputSchema = z.object({
 export type CarTrackerValues = z.output<typeof carTrackerInputSchema>
 export const updateCarTrackerSchema = idSchema.extend({ values: carTrackerInputSchema })
 
+// ---- AirTag --------------------------------------------------------------------
+
+export const carAirtagInputSchema = z.object({
+  /** As shown in Find My, e.g. "ABC123 AirTag". */
+  airtagName: optionalText(60),
+  /** Serial number; spaces dropped, upper-cased. */
+  airtagSerial: z.string().transform((v) => v.replace(/\s/g, '').toUpperCase())
+    .pipe(z.union([z.literal(''), z.string().regex(/^[A-Z0-9]{8,14}$/, 'A serial number is 8 to 14 letters and digits')]))
+    .transform((v) => v || null).nullable().default(null),
+  /** Where it's hidden, e.g. "under the boot carpet". */
+  airtagLocation: optionalText(200),
+})
+export type CarAirtagValues = z.output<typeof carAirtagInputSchema>
+export const updateCarAirtagSchema = idSchema.extend({ values: carAirtagInputSchema })
+
 // ---- Fines & tolls -------------------------------------------------------------
 
 export const chargeInputSchema = z.object({

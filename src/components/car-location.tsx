@@ -1,9 +1,9 @@
 import { useRouter } from '@tanstack/react-router'
 import { useServerFn } from '@tanstack/react-start'
 import { useEffect, useState } from 'react'
-import { carTrackerInputSchema } from '~/lib/schemas'
+import { carAirtagInputSchema, carTrackerInputSchema } from '~/lib/schemas'
 import { SIM_APNS, formatAgo, locationState, mapsUrl, speedKmh } from '~/lib/tracking'
-import { getCarLocation, retryCarTrackerSync, updateCarTracker } from '~/server/tracking.functions'
+import { getCarLocation, retryCarTrackerSync, updateCarAirtag, updateCarTracker } from '~/server/tracking.functions'
 import type { Car } from '~/server/cars.server'
 import type { FleetLocations, TraccarOutcome } from '~/server/tracking.server'
 import { FormError, useSchemaForm } from './form'
@@ -12,7 +12,10 @@ import { LocationBadge, REFRESH_MS, SetupTexts, TrackerSetupSteps, TrackingUnava
 
 const localTime = new Intl.DateTimeFormat('en-AU', { dateStyle: 'medium', timeStyle: 'short' })
 
-type TrackedCar = Pick<Car, 'id' | 'plate' | 'trackerImei' | 'trackerPhone' | 'trackerApn' | 'updatedAt'>
+type TrackedCar = Pick<
+  Car,
+  'id' | 'plate' | 'trackerImei' | 'trackerPhone' | 'trackerApn' | 'airtagName' | 'airtagSerial' | 'airtagLocation' | 'updatedAt'
+>
 
 const carrierOptions = SIM_APNS.map((a) => [a.apn, a.carrier] as const)
 
@@ -22,6 +25,7 @@ export function CarLocationTab({ car }: { car: TrackedCar }) {
   const [outcome, setOutcome] = useState<TraccarOutcome | null>(null)
   // Bumped after a save or retry, so the position reloads and picks up a newly linked tracker.
   const [reload, setReload] = useState(0)
+  const [airtagSaved, setAirtagSaved] = useState(false)
   const done = (o: TraccarOutcome) => {
     setOutcome(o)
     setReload((n) => n + 1)
@@ -30,6 +34,7 @@ export function CarLocationTab({ car }: { car: TrackedCar }) {
     <div className="stack">
       <TrackerDetails key={car.updatedAt} car={car} outcome={outcome} onDone={done} />
       <CarPosition car={car} reload={reload} />
+      <AirtagDetails key={`airtag-${car.updatedAt}`} car={car} saved={airtagSaved} onSaved={() => setAirtagSaved(true)} />
     </div>
   )
 }
@@ -88,6 +93,48 @@ function TrackerDetails({ car, outcome, onDone }: { car: TrackedCar; outcome: Tr
         </form.AppField>
         <form.AppField name="trackerApn">
           {(f) => <f.SelectField label="SIM carrier" hint="sets the APN in the setup texts" options={carrierOptions} emptyLabel="Choose…" />}
+        </form.AppField>
+        <div className="span-all stack tight">
+          <FormError error={formError} />
+          <div><form.AppForm><form.SubmitButton label="Save" /></form.AppForm></div>
+        </div>
+      </form>
+    </section>
+  )
+}
+
+/** The AirTag hidden in the car: a backup to the GPS tracker, found through Find My. */
+function AirtagDetails({ car, saved, onSaved }: { car: TrackedCar; saved: boolean; onSaved: () => void }) {
+  const router = useRouter()
+  const save = useServerFn(updateCarAirtag)
+  const { form, formError, onSubmit } = useSchemaForm({
+    schema: carAirtagInputSchema,
+    defaultValues: { airtagName: car.airtagName ?? '', airtagSerial: car.airtagSerial ?? '', airtagLocation: car.airtagLocation ?? '' },
+    submit: (values) => save({ data: { id: car.id, values } }),
+    onSuccess: async () => {
+      onSaved()
+      await router.invalidate()
+    },
+  })
+  return (
+    <section className="panel stack">
+      <div className="row between wrap">
+        <div>
+          <h2>AirTag</h2>
+          <p className="muted small">For reference only: open Find My to see where it is.</p>
+        </div>
+        {car.airtagName && <a className="button ghost small" href="https://www.icloud.com/find" target="_blank" rel="noreferrer">Open Find My ↗</a>}
+      </div>
+      {saved && <p className="notice" role="status">Saved.</p>}
+      <form className="form form-grid" onSubmit={onSubmit} noValidate>
+        <form.AppField name="airtagName">
+          {(f) => <f.TextField label="Name in Find My" autoComplete="off" placeholder={`e.g. ${car.plate} AirTag`} />}
+        </form.AppField>
+        <form.AppField name="airtagSerial">
+          {(f) => <f.TextField label="Serial number" hint="Find My › Items › the AirTag" autoComplete="off" placeholder="e.g. H6XYZ12345AB" />}
+        </form.AppField>
+        <form.AppField name="airtagLocation">
+          {(f) => <f.TextField label="Hidden where" className="span-all" autoComplete="off" placeholder="e.g. under the boot carpet, driver's side" />}
         </form.AppField>
         <div className="span-all stack tight">
           <FormError error={formError} />

@@ -546,6 +546,15 @@ export const migrations: string[] = [
   CREATE INDEX rental_documents_rental_idx ON rental_documents(rental_id);
   CREATE UNIQUE INDEX rental_documents_contract_kind_idx ON rental_documents(contract_id, kind) WHERE contract_id IS NOT NULL;
   `,
+
+  // 15: an AirTag hidden in the car, as a fallback to the GPS tracker: its name
+  //     in Find My, its serial number and where it's hidden. Reference only;
+  //     Apple offers no API to read its location.
+  `
+  ALTER TABLE cars ADD COLUMN airtag_name TEXT;
+  ALTER TABLE cars ADD COLUMN airtag_serial TEXT;
+  ALTER TABLE cars ADD COLUMN airtag_location TEXT;
+  `,
 ]
 
 // ---- Runner -----------------------------------------------------------------
