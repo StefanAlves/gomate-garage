@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import {
-  carInputSchema, customerInputSchema, newCarInputSchema, odometerReadingInputSchema, serviceInputSchema, startRentalInputSchema,
+  carInputSchema, customerInputSchema, newCarInputSchema, odometerReadingInputSchema, serviceInputSchema,
 } from '~/lib/schemas'
 import { db } from './db.server'
 import { getCar, insertCar, updateCar } from './cars.server'
 import { insertCustomer } from './customers.server'
 import { ledgerTotals, transactionsForCar } from './transactions.server'
-import { startRental } from './rentals.server'
+import { activeRental, clearRentals, contractReady } from './test-support'
 import {
   deleteReading, deleteService, dueSoonList, getMaintenance, recordReading, recordService, setServiceInterval,
 } from './maintenance.server'
@@ -20,8 +20,7 @@ const service = (carId: number, servicedOn: string, km: number, extra: Record<st
   recordService(carId, serviceInputSchema.parse({ servicedOn, km, description: 'Oil and filter', cost: '180', method: 'card', ...extra }), TODAY)
 
 beforeEach(async () => {
-  await db.exec(`DELETE FROM odometer_readings; DELETE FROM services; DELETE FROM rental_rent_rates; DELETE FROM transactions;
-           DELETE FROM rentals; DELETE FROM cars; DELETE FROM customers`)
+  await db.exec(`DELETE FROM odometer_readings; DELETE FROM services; ${clearRentals} DELETE FROM cars; DELETE FROM customers`)
 })
 
 describe('odometer readings', () => {
@@ -52,11 +51,10 @@ describe('odometer readings', () => {
 
   it('links a reading to the rental the car is on', async () => {
     const carId = await car()
-    const customerId = await insertCustomer(customerInputSchema.parse({ firstName: 'Ana', phone: '0400 000 000' }))
-    const rental = await startRental(startRentalInputSchema.parse({ carId, customerId, startDate: '2026-05-01', weeklyRent: '200' }))
-    if (!rental.ok) throw new Error(rental.reason)
+    const customerId = await insertCustomer(customerInputSchema.parse({ firstName: 'Ana', phone: '0400 000 000', ...contractReady }))
+    const rentalId = await activeRental({ carId, customerId, startDate: '2026-05-01' })
     await reading(carId, '2026-05-15', 50_000)
-    expect((await getMaintenance(carId, TODAY))!.readings[0]).toMatchObject({ rentalId: rental.id })
+    expect((await getMaintenance(carId, TODAY))!.readings[0]).toMatchObject({ rentalId })
   })
 
   it('deleting a reading puts the odometer back', async () => {
@@ -151,8 +149,8 @@ describe('due-soon list', () => {
     const unset = await car('rental', 'UNSET')
     await car('sale', 'SALE')
 
-    const customerId = await insertCustomer(customerInputSchema.parse({ firstName: 'Ana', lastName: 'Lee', phone: '0400 111 222' }))
-    await startRental(startRentalInputSchema.parse({ carId: due, customerId, startDate: '2026-05-01', weeklyRent: '200' }))
+    const customerId = await insertCustomer(customerInputSchema.parse({ firstName: 'Ana', lastName: 'Lee', phone: '0400 111 222', ...contractReady }))
+    await activeRental({ carId: due, customerId, startDate: '2026-05-01' })
 
     const list = await dueSoonList(TODAY, 'due')
     expect(list.map((c) => [c.plate, c.due.state])).toEqual([['LATE', 'overdue'], ['DUE', 'due_soon']])

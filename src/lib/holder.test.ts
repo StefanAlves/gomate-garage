@@ -15,6 +15,14 @@ describe('holder on a date', () => {
     expect(holderOn('2026-12-01', rentals, [])).toBe(3)
   })
 
+  it('ignores rentals that never started (Pending or Cancelled)', () => {
+    const unstarted = [
+      { customerId: 7, startDate: '2026-04-10', returnedOn: null, status: 'pending' },
+      { customerId: 8, startDate: '2026-04-12', returnedOn: null, status: 'cancelled' },
+    ]
+    expect(holderOn('2026-04-15', [...rentals, ...unstarted], [])).toBe(3)
+  })
+
   it('gives the hand-over day to the newer rental', () => {
     expect(holderOn('2026-02-01', rentals, [])).toBe(2)
   })

@@ -6,6 +6,7 @@ import {
 } from '~/lib/schemas'
 import { garageToday } from '~/lib/period'
 import * as rentals from './rentals.server'
+import * as contractsServer from './contracts.server'
 
 // Rentals RPCs. Same conventions as garage.functions.ts: expected failures come
 // back as { ok: false, errors } keyed by form field.
@@ -22,7 +23,8 @@ export const getRental = createServerFn({ method: 'GET' })
     const today = garageToday()
     const found = await rentals.getRental(data.id, today)
     if (!found) throw notFound()
-    return { ...found, today }
+    const { contracts, paper } = await contractsServer.contractsFor(data.id)
+    return { ...found, contracts, paper, missing: await contractsServer.missingContractFields(data.id), today }
   })
 
 export const rentalsForCustomer = createServerFn({ method: 'GET' })
@@ -53,7 +55,10 @@ export const startRental = createServerFn({ method: 'POST' })
 export const recordRentPayment = createServerFn({ method: 'POST' })
   .validator(recordRentPaymentSchema)
   .handler(async ({ data }): Promise<Result<null>> => {
-    if (await rentals.recordRentPayment(data.id, data.values) === 'not_found') throw notFound()
+    const out = await rentals.recordRentPayment(data.id, data.values)
+    if (out === 'not_found') throw notFound()
+    if (out === 'not_started')
+      return { ok: false, errors: { form: 'This rental has not started. The first payment is recorded when the Contract is signed.' } }
     return { ok: true, value: null }
   })
 
@@ -64,9 +69,11 @@ export const adjustRent = createServerFn({ method: 'POST' })
       case 'not_found':
         throw notFound()
       case 'not_active':
-        return { ok: false, errors: { form: 'This rental has ended; its rent can no longer change.' } }
+        return { ok: false, errors: { form: 'This rental has ended or was cancelled; its rent can no longer change.' } }
       case 'before_start':
         return { ok: false, errors: { effectiveFrom: 'Must be on or after the rental start date' } }
+      case 'pending_start_only':
+        return { ok: false, errors: { effectiveFrom: 'Until the Contract is signed, the rent can only be corrected from the start date' } }
       case 'ok':
         return { ok: true, value: null }
     }

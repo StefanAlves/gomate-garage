@@ -3,7 +3,7 @@ import { useServerFn } from '@tanstack/react-start'
 import { useState } from 'react'
 import { idSchema, rentChangeInputSchema } from '~/lib/schemas'
 import {
-  categoryLabel, centsToInput, deductionKindLabel, formatDate, formatMoney, methodLabel,
+  categoryLabel, centsToInput, deductionKindLabel, formatDate, formatMoney, fuelLevelLabel, methodLabel,
 } from '~/lib/format'
 import { adjustRent, getRental, recordRentPayment } from '~/server/rentals.functions'
 import { OwedCell, RentalStatusBadge } from '~/components/rental-table'
@@ -12,6 +12,7 @@ import { getMaintenance } from '~/server/maintenance.functions'
 import { DueDate, DueKm, MaintenanceBadge, OdometerValue, ReadingForm } from '~/components/maintenance'
 import { FormError, useSchemaForm } from '~/components/form'
 import { PaymentForm as SharedPaymentForm } from '~/components/payment-form'
+import { ContractsSection } from '~/components/rental-contracts'
 
 export const Route = createFileRoute('/rentals/$rentalId')({
   loader: async ({ params }) => {
@@ -28,12 +29,13 @@ export const Route = createFileRoute('/rentals/$rentalId')({
 type Panel = 'payment' | 'rent' | 'return' | 'reading' | null
 
 function RentalPage() {
-  const { rental, rates, payments, deductions, today, maintenance } = Route.useLoaderData()
+  const { rental, rates, payments, deductions, today, maintenance, contracts, paper, missing } = Route.useLoaderData()
   const { due } = maintenance
   const router = useRouter()
   const [panel, setPanel] = useState<Panel>(null)
   const [notice, setNotice] = useState<string>()
   const active = rental.status === 'active'
+  const pending = rental.status === 'pending'
 
   const done = (message: string) => async () => {
     setPanel(null)
@@ -41,7 +43,12 @@ function RentalPage() {
     await router.invalidate()
   }
 
-  const tiles = [
+  const tiles = pending ? [
+    ['Weekly rent', formatMoney(rates[0]?.weeklyCents ?? null)],
+    ['Bond', formatMoney(rental.bondCents)],
+    ['Due at signing', formatMoney(rental.bondCents + (rates[0]?.weeklyCents ?? 0))],
+    ['Planned start', formatDate(rental.startDate)],
+  ] as const : [
     ['Weekly rent', formatMoney(rental.weeklyCents)],
     [active ? 'Arrears' : 'Owed', <OwedCell key="owed" rental={rental} />],
     ['Paid to date', formatMoney(rental.rentPaidCents)],
@@ -62,8 +69,9 @@ function RentalPage() {
           <Link to="/customers/$customerId" params={{ customerId: String(rental.customerId) }} search={{ tab: 'rentals' }}>
             {rental.customerName}
           </Link>{' '}
-          · {rental.customerPhone} · started {formatDate(rental.startDate)}
-          {rental.returnedOn && <> · returned {formatDate(rental.returnedOn)}</>} ·{' '}
+          · {rental.customerPhone} · {pending ? 'planned start' : 'started'} {formatDate(rental.startDate)}
+          {rental.returnedOn && <> · returned {formatDate(rental.returnedOn)}</>}
+          {rental.cancelledOn && <> · cancelled {formatDate(rental.cancelledOn)}</>} ·{' '}
           <Link to="/cars/$carId" params={{ carId: String(rental.carId) }} search={{ tab: 'rentals' }}>view car</Link>
         </p>
       </header>
@@ -79,11 +87,17 @@ function RentalPage() {
 
       {notice && <p className="notice" role="status">{notice}</p>}
 
+      {rental.status !== 'cancelled' || contracts.length > 0 ? (
+        <ContractsSection rentalId={rental.id} status={rental.status} contracts={contracts} paper={paper} missing={missing} />
+      ) : null}
+
       <div className="row wrap">
         {(active || rental.owedCents > 0) && (
           <button type="button" onClick={() => setPanel('payment')}>Record payment</button>
         )}
-        {active && <button type="button" className="ghost" onClick={() => setPanel('rent')}>Change rent</button>}
+        {(active || pending) && (
+          <button type="button" className="ghost" onClick={() => setPanel('rent')}>{pending ? 'Correct rent' : 'Change rent'}</button>
+        )}
         {active && <button type="button" className="ghost" onClick={() => setPanel('reading')}>Add odometer reading</button>}
         {active && <button type="button" className="ghost" onClick={() => setPanel('return')}>Return car</button>}
       </div>
@@ -117,8 +131,13 @@ function RentalPage() {
       {panel === 'rent' && (
         <section className="panel stack">
           <h2>Change weekly rent</h2>
-          <p className="muted small">Weeks due before the date keep their old rent.</p>
-          <RentChangeForm onDone={done('Rent updated.')} onCancel={() => setPanel(null)} />
+          <p className="muted small">
+            {pending
+              ? 'Until the contract is signed, the rent can only be corrected from the start date. The contract shows the change.'
+              : 'Weeks due before the date keep their old rent. A new contract is made for the customer to sign.'}
+          </p>
+          <RentChangeForm onDone={done(pending ? 'Rent corrected.' : 'Rent updated. Have the customer sign the new contract.')}
+            onCancel={() => setPanel(null)} />
         </section>
       )}
       {panel === 'return' && (
@@ -170,7 +189,7 @@ function RentalPage() {
             </dl>
           </section>
 
-          {!active && (
+          {rental.status === 'returned' && (
             <section className="panel stack">
               <h2>Bond settlement</h2>
               {rental.returnReason && <p className="small">Reason: {rental.returnReason}</p>}
@@ -194,6 +213,11 @@ function RentalPage() {
             <h2>Details</h2>
             <dl className="dl">
               <dt>Bond agreed</dt><dd>{formatMoney(rental.bondCents)}</dd>
+              {rental.excessCents != null && <><dt>Total excess</dt><dd>{formatMoney(rental.excessCents)}</dd></>}
+              {rental.pickupOdometerKm != null && <><dt>Odometer at pickup</dt><dd>{rental.pickupOdometerKm.toLocaleString('en-AU')} km</dd></>}
+              {rental.fuelLevel && <><dt>Fuel at pickup</dt><dd>{fuelLevelLabel[rental.fuelLevel]}</dd></>}
+              {rental.keysCount != null && <><dt>Keys</dt><dd>{rental.keysCount}</dd></>}
+              {rental.accessories && <><dt>Accessories</dt><dd>{rental.accessories}</dd></>}
               <dt>Notes</dt><dd>{rental.notes ?? '—'}</dd>
             </dl>
           </section>
@@ -215,11 +239,13 @@ function PaymentForm({ onDone, onCancel }: { onDone: () => Promise<void>; onCanc
 }
 
 function RentChangeForm({ onDone, onCancel }: { onDone: () => Promise<void>; onCancel: () => void }) {
-  const { rental, today } = Route.useLoaderData()
+  const { rental, rates, today } = Route.useLoaderData()
   const adjust = useServerFn(adjustRent)
   const { form, formError, onSubmit } = useSchemaForm({
     schema: rentChangeInputSchema,
-    defaultValues: { effectiveFrom: rental.nextDueOn ?? today, weeklyRent: centsToInput(rental.weeklyCents) },
+    defaultValues: rental.status === 'pending'
+      ? { effectiveFrom: rental.startDate, weeklyRent: centsToInput(rates[0]?.weeklyCents ?? null) }
+      : { effectiveFrom: rental.nextDueOn ?? today, weeklyRent: centsToInput(rental.weeklyCents) },
     submit: (values) => adjust({ data: { id: rental.id, values } }),
     onSuccess: onDone,
   })

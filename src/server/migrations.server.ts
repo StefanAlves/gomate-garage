@@ -459,6 +459,93 @@ export const migrations: string[] = [
     CHECK ((rental_id IS NULL) <> (finance_sale_id IS NULL))
   );
   `,
+
+  // 14: Rental Contracts (SPECs/rental-contracts.md). A Rental starts Pending
+  //     until its first Contract is signed, and can be Cancelled while Pending;
+  //     one open (Pending or Active) Rental per Car. The Start Rental form now
+  //     records the handover details printed on the Contract. A Contract is a
+  //     live draft until signed, then a frozen JSON snapshot; agreement numbers
+  //     come from a counter that continues the paper series (00033 next).
+  //     Signature images and paper scans live in rental_documents, like
+  //     customer_documents. Customers gain a date of birth.
+  `
+  ALTER TABLE customers ADD COLUMN date_of_birth TEXT;
+
+  CREATE TABLE rentals_v14 (
+    id                 INTEGER PRIMARY KEY,
+    customer_id        INTEGER NOT NULL REFERENCES customers(id) ON DELETE RESTRICT,
+    car_id             INTEGER NOT NULL REFERENCES cars(id) ON DELETE RESTRICT,
+    start_date         TEXT NOT NULL,     -- YYYY-MM-DD, the first week's due date
+    bond_cents         INTEGER NOT NULL DEFAULT 0 CHECK (bond_cents >= 0),
+    status             TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'active', 'returned', 'cancelled')),
+    returned_on        TEXT,
+    return_reason      TEXT,
+    cancelled_on       TEXT,
+    pickup_at          TEXT,              -- YYYY-MM-DDTHH:MM, garage time
+    pickup_odometer_km INTEGER CHECK (pickup_odometer_km >= 0),
+    fuel_level         TEXT CHECK (fuel_level IN ('full', 'three_quarters', 'half', 'quarter', 'empty')),
+    keys_count         INTEGER CHECK (keys_count >= 0),
+    accessories        TEXT,
+    excess_cents       INTEGER CHECK (excess_cents >= 0),
+    notes              TEXT,
+    created_at         TEXT NOT NULL DEFAULT (${now}),
+    updated_at         TEXT NOT NULL DEFAULT (${now}),
+    CHECK ((status = 'returned') = (returned_on IS NOT NULL)),
+    CHECK ((status = 'cancelled') = (cancelled_on IS NOT NULL))
+  );
+  INSERT INTO rentals_v14 (id, customer_id, car_id, start_date, bond_cents, status, returned_on, return_reason, notes,
+    created_at, updated_at)
+  SELECT id, customer_id, car_id, start_date, bond_cents, status, returned_on, return_reason, notes, created_at, updated_at
+  FROM rentals;
+  DROP TABLE rentals;
+  ALTER TABLE rentals_v14 RENAME TO rentals;
+  CREATE UNIQUE INDEX rentals_open_car_idx ON rentals(car_id) WHERE status IN ('pending', 'active');
+  CREATE INDEX rentals_customer_idx ON rentals(customer_id);
+
+  CREATE TABLE rental_contracts (
+    id                 INTEGER PRIMARY KEY,
+    rental_id          INTEGER NOT NULL REFERENCES rentals(id) ON DELETE CASCADE,
+    number             INTEGER NOT NULL UNIQUE,
+    template_version   TEXT NOT NULL,
+    kind               TEXT NOT NULL CHECK (kind IN ('start', 'rent_change')),
+    status             TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'signed', 'superseded')),
+    rent_from          TEXT NOT NULL,     -- the rental_rent_rates.effective_from this Contract covers
+    snapshot           TEXT,              -- JSON of everything printed, set at signing
+    signed_at          TEXT,
+    signed_ip          TEXT,
+    signed_by_staff_id INTEGER REFERENCES staff(id) ON DELETE RESTRICT,
+    signed_on_paper    INTEGER NOT NULL DEFAULT 0,
+    created_at         TEXT NOT NULL DEFAULT (${now}),
+    updated_at         TEXT NOT NULL DEFAULT (${now}),
+    CHECK ((status = 'draft') = (signed_at IS NULL)),
+    CHECK (status = 'draft' OR snapshot IS NOT NULL)
+  );
+  CREATE INDEX rental_contracts_rental_idx ON rental_contracts(rental_id);
+  CREATE UNIQUE INDEX rental_contracts_one_draft_idx ON rental_contracts(rental_id) WHERE status = 'draft';
+  CREATE UNIQUE INDEX rental_contracts_one_signed_idx ON rental_contracts(rental_id) WHERE status = 'signed';
+
+  CREATE TABLE contract_numbers (
+    id   INTEGER PRIMARY KEY CHECK (id = 1),
+    next INTEGER NOT NULL
+  );
+  INSERT INTO contract_numbers (id, next) VALUES (1, 33);
+
+  CREATE TABLE rental_documents (
+    id            INTEGER PRIMARY KEY,
+    rental_id     INTEGER NOT NULL REFERENCES rentals(id) ON DELETE CASCADE,
+    contract_id   INTEGER REFERENCES rental_contracts(id) ON DELETE CASCADE,
+    kind          TEXT NOT NULL CHECK (kind IN ('contract_signature', 'contract_initial_payment',
+                    'contract_initial_late_payment', 'contract_initial_insurance', 'contract_initial_return',
+                    'staff_signature', 'signed_contract_scan', 'paper_contract')),
+    file_name     TEXT NOT NULL UNIQUE,
+    mime_type     TEXT NOT NULL,
+    size_bytes    INTEGER NOT NULL,
+    original_name TEXT,
+    created_at    TEXT NOT NULL DEFAULT (${now})
+  );
+  CREATE INDEX rental_documents_rental_idx ON rental_documents(rental_id);
+  CREATE UNIQUE INDEX rental_documents_contract_kind_idx ON rental_documents(contract_id, kind) WHERE contract_id IS NOT NULL;
+  `,
 ]
 
 // ---- Runner -----------------------------------------------------------------

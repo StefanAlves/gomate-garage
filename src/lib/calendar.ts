@@ -10,7 +10,7 @@ import type { CarPurpose, CarStatus } from './schemas'
 export const CALENDAR_VIEWS = ['day', 'week', 'month'] as const
 export type CalendarView = (typeof CALENDAR_VIEWS)[number]
 
-export const CAR_TASK_TYPES = ['rego', 'service', 'transmission'] as const
+export const CAR_TASK_TYPES = ['rego', 'service', 'transmission', 'contract'] as const
 export type CarTaskType = (typeof CAR_TASK_TYPES)[number]
 export const PAYMENT_TASK_TYPES = ['rent', 'instalment'] as const
 export type PaymentTaskType = (typeof PAYMENT_TASK_TYPES)[number]
@@ -33,6 +33,8 @@ export interface CalendarCar {
   rentalId: number | null
   renterName: string | null
   renterPhone: string | null
+  /** A Rental holding the Car until its Contract is signed (SPECs/rental-contracts.md). */
+  pendingRental: { id: number; startDate: string; customerName: string; customerPhone: string | null } | null
 }
 
 export type TaskCar = Pick<CalendarCar, 'id' | 'plate' | 'name' | 'rentalId' | 'renterName' | 'renterPhone'>
@@ -224,11 +226,16 @@ export function carTasks(c: CalendarCar, today: string): CarTask[] {
       ? earliest('service', car, today, c.serviceDue?.nextDueOn ?? null, project(c.serviceDue?.nextDueKm ?? null))
       : earliest('service', car, today, c.nextServiceDate, null),
     earliest('transmission', car, today, c.nextTransmissionDate, project(c.nextTransmissionKm)),
+    // A Contract to sign, on the planned start date; overdue once that has passed.
+    c.pendingRental ? {
+      type: 'contract' as const, date: c.pendingRental.startDate, estimated: false, overdue: c.pendingRental.startDate < today,
+      car: { ...car, rentalId: c.pendingRental.id, renterName: c.pendingRental.customerName, renterPhone: c.pendingRental.customerPhone },
+    } : null,
   ]
   return tasks.filter((t) => t != null)
 }
 
-const typeOrder: Record<TaskType, number> = { rent: 0, instalment: 1, service: 2, transmission: 3, rego: 4 }
+const typeOrder: Record<TaskType, number> = { rent: 0, instalment: 1, contract: 2, service: 3, transmission: 4, rego: 5 }
 
 /** All tasks, by date, then type, then plate. Payments come first: they're the calls to make. */
 export function calendarTasks(cars: readonly CalendarCar[], today: string, accounts: readonly PaymentAccount[] = []): CalendarTask[] {

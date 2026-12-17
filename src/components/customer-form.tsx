@@ -25,6 +25,7 @@ function toFormValues(v: Partial<CustomerValues> = {}) {
     licenceExpiry: v.licenceExpiry ?? '',
     licenceCardNumber: v.licenceCardNumber ?? '',
     passportNumber: v.passportNumber ?? '',
+    dateOfBirth: v.dateOfBirth ?? '',
     notes: v.notes ?? '',
   }
 }
@@ -63,6 +64,9 @@ export function CustomerForm({
       <FormSection title="Personal details">
         <form.AppField name="firstName">{(f) => <f.TextField label="First name" required autoComplete="off" placeholder="e.g. John" />}</form.AppField>
         <form.AppField name="lastName">{(f) => <f.TextField label="Last name" autoComplete="off" placeholder="e.g. Smith" />}</form.AppField>
+        {!compact && (
+          <form.AppField name="dateOfBirth">{(f) => <f.TextField label="Date of birth" type="date" hint="needed for rental contracts" />}</form.AppField>
+        )}
       </FormSection>
 
       <FormSection title="Contact details">

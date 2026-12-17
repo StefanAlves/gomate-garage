@@ -59,6 +59,7 @@ function CarPage() {
   const navigate = useNavigate({ from: Route.fullPath })
   const isRental = car.purpose === 'rental'
   const activeRental = rentals.find((r) => r.status === 'active')
+  const pendingRental = rentals.find((r) => r.status === 'pending')
   const currentSale = sales.find((f) => f.status === 'active') ?? sales.find((f) => f.status === 'completed')
   // Rental cars get Rentals and Maintenance; Sale cars get Finance and the (placeholder) vehicle history.
   const hidden: TabKey[] = isRental ? ['finance', 'history'] : ['rentals', 'maintenance']
@@ -74,8 +75,9 @@ function CarPage() {
           <span className={`badge status-${car.status}`}>{carStatusLabel[car.status]}</span>
           <span className="plate">{car.plate}</span>
           {car.writtenOff && <span className="badge urgent">Written off</span>}
+          {pendingRental && <span className="badge rental-pending">Pending contract</span>}
         </div>
-        {isRental && car.status === 'ready' && (
+        {isRental && car.status === 'ready' && !pendingRental && (
           <div><Link to="/rentals/new" search={{ car: car.id }} className="button">Start rental</Link></div>
         )}
         {!isRental && car.status === 'ready' && (
@@ -85,6 +87,12 @@ function CarPage() {
           <p className="small">
             {currentSale.status === 'active' ? 'Under finance to' : 'Sold to'} {currentSale.customerName} ·{' '}
             <Link to="/finance-sales/$saleId" params={{ saleId: String(currentSale.id) }}>Open finance sale →</Link>
+          </p>
+        )}
+        {pendingRental && (
+          <p className="small">
+            Held for {pendingRental.customerName} until the contract is signed ·{' '}
+            <Link to="/rentals/$rentalId" params={{ rentalId: String(pendingRental.id) }}>Open rental →</Link>
           </p>
         )}
         {activeRental && (

@@ -37,6 +37,9 @@ import { Route as FleetTransactionsRouteImport } from './routes/fleet/transactio
 import { Route as RentalsRentalIdRouteImport } from './routes/rentals/$rentalId'
 import { Route as RentalsNewRouteImport } from './routes/rentals/new'
 import { Route as ApiDocumentsDocumentIdRouteImport } from './routes/api/documents/$documentId'
+import { Route as ApiRentalDocumentsDocumentIdRouteImport } from './routes/api/rental-documents/$documentId'
+import { Route as RentalsRentalIdContractsContractIdRouteImport } from './routes/rentals/$rentalId_.contracts.$contractId'
+import { Route as RentalsRentalIdContractsContractIdSignRouteImport } from './routes/rentals/$rentalId_.contracts.$contractId_.sign'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -178,6 +181,24 @@ const ApiDocumentsDocumentIdRoute = ApiDocumentsDocumentIdRouteImport.update({
   path: '/api/documents/$documentId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiRentalDocumentsDocumentIdRoute =
+  ApiRentalDocumentsDocumentIdRouteImport.update({
+    id: '/api/rental-documents/$documentId',
+    path: '/api/rental-documents/$documentId',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const RentalsRentalIdContractsContractIdRoute =
+  RentalsRentalIdContractsContractIdRouteImport.update({
+    id: '/rentals/$rentalId_/contracts/$contractId',
+    path: '/rentals/$rentalId/contracts/$contractId',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const RentalsRentalIdContractsContractIdSignRoute =
+  RentalsRentalIdContractsContractIdSignRouteImport.update({
+    id: '/rentals/$rentalId_/contracts/$contractId_/sign',
+    path: '/rentals/$rentalId/contracts/$contractId/sign',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -208,6 +229,9 @@ export interface FileRoutesByFullPath {
   '/customers/': typeof CustomersIndexRoute
   '/fleet/': typeof FleetIndexRoute
   '/api/documents/$documentId': typeof ApiDocumentsDocumentIdRoute
+  '/api/rental-documents/$documentId': typeof ApiRentalDocumentsDocumentIdRoute
+  '/rentals/$rentalId/contracts/$contractId': typeof RentalsRentalIdContractsContractIdRoute
+  '/rentals/$rentalId/contracts/$contractId/sign': typeof RentalsRentalIdContractsContractIdSignRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -237,6 +261,9 @@ export interface FileRoutesByTo {
   '/customers': typeof CustomersIndexRoute
   '/fleet': typeof FleetIndexRoute
   '/api/documents/$documentId': typeof ApiDocumentsDocumentIdRoute
+  '/api/rental-documents/$documentId': typeof ApiRentalDocumentsDocumentIdRoute
+  '/rentals/$rentalId/contracts/$contractId': typeof RentalsRentalIdContractsContractIdRoute
+  '/rentals/$rentalId/contracts/$contractId/sign': typeof RentalsRentalIdContractsContractIdSignRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -268,6 +295,9 @@ export interface FileRoutesById {
   '/customers/': typeof CustomersIndexRoute
   '/fleet/': typeof FleetIndexRoute
   '/api/documents/$documentId': typeof ApiDocumentsDocumentIdRoute
+  '/api/rental-documents/$documentId': typeof ApiRentalDocumentsDocumentIdRoute
+  '/rentals/$rentalId_/contracts/$contractId': typeof RentalsRentalIdContractsContractIdRoute
+  '/rentals/$rentalId_/contracts/$contractId_/sign': typeof RentalsRentalIdContractsContractIdSignRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -300,6 +330,9 @@ export interface FileRouteTypes {
     | '/customers/'
     | '/fleet/'
     | '/api/documents/$documentId'
+    | '/api/rental-documents/$documentId'
+    | '/rentals/$rentalId/contracts/$contractId'
+    | '/rentals/$rentalId/contracts/$contractId/sign'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -329,6 +362,9 @@ export interface FileRouteTypes {
     | '/customers'
     | '/fleet'
     | '/api/documents/$documentId'
+    | '/api/rental-documents/$documentId'
+    | '/rentals/$rentalId/contracts/$contractId'
+    | '/rentals/$rentalId/contracts/$contractId/sign'
   id:
     | '__root__'
     | '/'
@@ -359,6 +395,9 @@ export interface FileRouteTypes {
     | '/customers/'
     | '/fleet/'
     | '/api/documents/$documentId'
+    | '/api/rental-documents/$documentId'
+    | '/rentals/$rentalId_/contracts/$contractId'
+    | '/rentals/$rentalId_/contracts/$contractId_/sign'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -379,6 +418,9 @@ export interface RootRouteChildren {
   CarsIndexRoute: typeof CarsIndexRoute
   CustomersIndexRoute: typeof CustomersIndexRoute
   ApiDocumentsDocumentIdRoute: typeof ApiDocumentsDocumentIdRoute
+  ApiRentalDocumentsDocumentIdRoute: typeof ApiRentalDocumentsDocumentIdRoute
+  RentalsRentalIdContractsContractIdRoute: typeof RentalsRentalIdContractsContractIdRoute
+  RentalsRentalIdContractsContractIdSignRoute: typeof RentalsRentalIdContractsContractIdSignRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -579,6 +621,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiDocumentsDocumentIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/rental-documents/$documentId': {
+      id: '/api/rental-documents/$documentId'
+      path: '/api/rental-documents/$documentId'
+      fullPath: '/api/rental-documents/$documentId'
+      preLoaderRoute: typeof ApiRentalDocumentsDocumentIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/rentals/$rentalId_/contracts/$contractId': {
+      id: '/rentals/$rentalId_/contracts/$contractId'
+      path: '/rentals/$rentalId/contracts/$contractId'
+      fullPath: '/rentals/$rentalId/contracts/$contractId'
+      preLoaderRoute: typeof RentalsRentalIdContractsContractIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/rentals/$rentalId_/contracts/$contractId_/sign': {
+      id: '/rentals/$rentalId_/contracts/$contractId_/sign'
+      path: '/rentals/$rentalId/contracts/$contractId/sign'
+      fullPath: '/rentals/$rentalId/contracts/$contractId/sign'
+      preLoaderRoute: typeof RentalsRentalIdContractsContractIdSignRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -632,6 +695,11 @@ const rootRouteChildren: RootRouteChildren = {
   CarsIndexRoute: CarsIndexRoute,
   CustomersIndexRoute: CustomersIndexRoute,
   ApiDocumentsDocumentIdRoute: ApiDocumentsDocumentIdRoute,
+  ApiRentalDocumentsDocumentIdRoute: ApiRentalDocumentsDocumentIdRoute,
+  RentalsRentalIdContractsContractIdRoute:
+    RentalsRentalIdContractsContractIdRoute,
+  RentalsRentalIdContractsContractIdSignRoute:
+    RentalsRentalIdContractsContractIdSignRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

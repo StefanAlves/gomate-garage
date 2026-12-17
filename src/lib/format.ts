@@ -1,6 +1,6 @@
 import type {
   CarFeature, CarPurpose, CarStatus, ChargeStatus, ContactMethod, DeductionKind, DocumentKind, FuelType, PaymentMethod,
-  FinanceStatus, RentalStatus, TransactionCategory,
+  FinanceStatus, RentalStatus, TransactionCategory, FuelLevel, ContractStatus,
 } from './schemas'
 
 // Fixed locale + UTC so server and client render identical text (no hydration mismatch).
@@ -120,8 +120,24 @@ export const contactLabel: Record<ContactMethod, string> = {
 }
 
 export const rentalStatusLabel: Record<RentalStatus, string> = {
+  pending: 'Pending contract',
   active: 'Active',
   returned: 'Returned',
+  cancelled: 'Cancelled',
+}
+
+export const fuelLevelLabel: Record<FuelLevel, string> = {
+  full: 'Full',
+  three_quarters: '3/4',
+  half: '1/2',
+  quarter: '1/4',
+  empty: 'Empty',
+}
+
+export const contractStatusLabel: Record<ContractStatus, string> = {
+  draft: 'Awaiting signature',
+  signed: 'Signed',
+  superseded: 'Superseded',
 }
 
 export const deductionKindLabel: Record<DeductionKind, string> = {

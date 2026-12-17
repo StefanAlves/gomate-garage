@@ -78,7 +78,7 @@ export const updateCarStock = createServerFn({ method: 'POST' })
     const outcome = await cars.updateCarStock(data.id, data.values)
     if (outcome === 'not_found') throw notFound()
     if (outcome === 'status_locked')
-      return { ok: false, errors: { status: 'This car is out with a customer. Its status changes when the rental or sale ends.' } }
+      return { ok: false, errors: { status: 'This car is out with a customer or held for a rental awaiting its contract. Its status changes when that rental or sale starts or ends.' } }
     return { ok: true, value: { id: data.id } }
   })
 

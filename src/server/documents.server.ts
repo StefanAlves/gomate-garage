@@ -26,7 +26,7 @@ export function documentsForCustomer(customerId: number) {
 }
 
 /** The browser's MIME type is only a hint; trust the file's first bytes. */
-function sniffImage(b: Uint8Array) {
+export function sniffImage(b: Uint8Array) {
   if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return { mime: 'image/jpeg', ext: 'jpg' }
   if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return { mime: 'image/png', ext: 'png' }
   const ascii = (from: number, to: number) => String.fromCharCode(...b.subarray(from, to))

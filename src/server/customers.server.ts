@@ -25,6 +25,7 @@ export interface Customer {
   licenceExpiry: string | null
   licenceCardNumber: string | null
   passportNumber: string | null
+  dateOfBirth: string | null
   notes: string | null
   createdAt: string
   updatedAt: string
@@ -43,7 +44,7 @@ type Row = Omit<Customer, 'newsletterOptIn' | 'marketingOptIn' | 'preferredConta
 const columns = `id, first_name AS firstName, last_name AS lastName, company, tax_id AS taxId, email, phone, landline,
   street, suburb, state, postcode, newsletter_opt_in AS newsletterOptIn, marketing_opt_in AS marketingOptIn,
   preferred_contact AS preferredContact, tags, licence_number AS licenceNumber, licence_expiry AS licenceExpiry,
-  licence_card_number AS licenceCardNumber, passport_number AS passportNumber, notes, created_at AS createdAt, updated_at AS updatedAt`
+  licence_card_number AS licenceCardNumber, passport_number AS passportNumber, date_of_birth AS dateOfBirth, notes, created_at AS createdAt, updated_at AS updatedAt`
 
 const splitList = (s: string) => (s ? s.split(',') : [])
 
@@ -113,10 +114,10 @@ export async function insertCustomer(v: CustomerValues) {
   const { lastInsertRowid } = await db.run(
     `INSERT INTO customers (first_name, last_name, company, tax_id, email, phone, landline, street, suburb, state, postcode,
        newsletter_opt_in, marketing_opt_in, preferred_contact, tags, licence_number, licence_expiry,
-       licence_card_number, passport_number, notes)
+       licence_card_number, passport_number, date_of_birth, notes)
      VALUES (:firstName, :lastName, :company, :taxId, :email, :phone, :landline, :street, :suburb, :state, :postcode,
        :newsletterOptIn, :marketingOptIn, :preferredContact, :tags, :licenceNumber, :licenceExpiry,
-       :licenceCardNumber, :passportNumber, :notes)`,
+       :licenceCardNumber, :passportNumber, :dateOfBirth, :notes)`,
     toParams(v),
   )
   return lastInsertRowid
@@ -128,7 +129,8 @@ export async function updateCustomer(id: number, v: CustomerValues) {
        email = :email, phone = :phone, landline = :landline, street = :street, suburb = :suburb, state = :state,
        postcode = :postcode, newsletter_opt_in = :newsletterOptIn, marketing_opt_in = :marketingOptIn,
        preferred_contact = :preferredContact, tags = :tags, licence_number = :licenceNumber,
-       licence_expiry = :licenceExpiry, licence_card_number = :licenceCardNumber, passport_number = :passportNumber, notes = :notes,
+       licence_expiry = :licenceExpiry, licence_card_number = :licenceCardNumber, passport_number = :passportNumber,
+       date_of_birth = :dateOfBirth, notes = :notes,
        updated_at = ${sqlNow}
      WHERE id = :id`,
     { ...toParams(v), id },

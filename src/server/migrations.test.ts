@@ -166,3 +166,47 @@ describe('migration 8: maintenance', () => {
       .toEqual([{ km: null, months: null }])
   })
 })
+
+describe('migration 14: rental contracts', () => {
+  async function v13() {
+    const db = fresh()
+    await migrate(db, 13)
+    await db.executeMultiple(`
+      INSERT INTO customers (id, first_name, phone) VALUES (1, 'Ana', '0400000000');
+      INSERT INTO cars (id, purpose, status, plate, make, model) VALUES (1, 'rental', 'rented', 'R1', 'Honda', 'Jazz');
+      INSERT INTO cars (id, purpose, status, plate, make, model) VALUES (2, 'rental', 'preparation', 'R2', 'Honda', 'Jazz');
+      INSERT INTO rentals (id, customer_id, car_id, start_date, bond_cents) VALUES (1, 1, 1, '2026-01-01', 40000);
+      INSERT INTO rentals (id, customer_id, car_id, start_date, status, returned_on, return_reason)
+        VALUES (2, 1, 2, '2025-06-01', 'returned', '2025-09-01', 'Ended');
+      INSERT INTO rental_rent_rates (rental_id, effective_from, weekly_cents) VALUES (1, '2026-01-01', 19000);
+      INSERT INTO transactions (car_id, customer_id, rental_id, occurred_on, category, amount_cents)
+        VALUES (1, 1, 1, '2026-01-01', 'bond_received', 40000);
+    `)
+    return db
+  }
+
+  it('keeps existing rentals, their status and links, and gives them no contract', async () => {
+    const db = await v13()
+    await migrate(db, 14)
+    expect(await rows(db, 'SELECT id, status, bond_cents, returned_on, cancelled_on, pickup_at FROM rentals ORDER BY id')).toEqual([
+      { id: 1, status: 'active', bond_cents: 40000, returned_on: null, cancelled_on: null, pickup_at: null },
+      { id: 2, status: 'returned', bond_cents: 0, returned_on: '2025-09-01', cancelled_on: null, pickup_at: null },
+    ])
+    expect(await rows(db, 'SELECT rental_id FROM transactions')).toEqual([{ rental_id: 1 }])
+    expect(await rows(db, 'SELECT * FROM rental_contracts')).toEqual([])
+    expect(await rows(db, 'SELECT next FROM contract_numbers')).toEqual([{ next: 33 }])
+  })
+
+  it('allows one pending or active rental per car, and ties cancelled_on to the status', async () => {
+    const db = await v13()
+    await migrate(db, 14)
+    const insert = (status: string, cancelledOn: string | null = null) =>
+      run(db, `INSERT INTO rentals (customer_id, car_id, start_date, status, cancelled_on) VALUES (1, 2, '2026-02-01', ?, ?)`, [status, cancelledOn])
+    await insert('cancelled', '2026-02-01')
+    await insert('pending')
+    await expect(insert('pending')).rejects.toThrow(/UNIQUE/)
+    await expect(insert('cancelled')).rejects.toThrow(/CHECK/)
+    await expect(run(db, `INSERT INTO rentals (customer_id, car_id, start_date, status) VALUES (1, 1, '2026-02-01', 'pending')`))
+      .rejects.toThrow(/UNIQUE/)
+  })
+})

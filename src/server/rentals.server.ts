@@ -1,12 +1,14 @@
 import '@tanstack/react-start/server-only'
 import type { z } from 'zod'
 import type {
-  ChargeKind, DeductionKind, PaymentMethod, RentChangeValues, RentPaymentValues, RentalStatus, ReturnRentalValues,
+  ChargeKind, DeductionKind, FuelLevel, PaymentMethod, RentChangeValues, RentPaymentValues, RentalStatus, ReturnRentalValues,
   StartRentalValues, rentalListSearchSchema,
 } from '~/lib/schemas'
 import { nextDueDate, rateOn, rentDue, settle, weeksBehind, type RentRate } from '~/lib/rent'
+import { missingCustomerFields, type ContractCustomer } from '~/lib/contract'
 import { db, inTransaction, likePattern, sqlNow, toCents } from './db.server'
 import { resolveInlineCustomer } from './customers.server'
+import { createDraftContract } from './contracts.server'
 
 // Rentals (SPECs/rentals.md). A Rental is open-ended: Bond at the start, then
 // weekly Rent in advance until the Return. Money lives in the transactions
@@ -26,6 +28,14 @@ export interface Rental {
   status: RentalStatus
   returnedOn: string | null
   returnReason: string | null
+  cancelledOn: string | null
+  /** Handover details from the Start Rental form, printed on the Contract (null on Rentals from before Contracts). */
+  pickupAt: string | null
+  pickupOdometerKm: number | null
+  fuelLevel: FuelLevel | null
+  keysCount: number | null
+  accessories: string | null
+  excessCents: number | null
   notes: string | null
   createdAt: string
   updatedAt: string
@@ -85,7 +95,9 @@ const columns = `r.id, r.customer_id AS customerId, (c.first_name || coalesce(' 
   c.phone AS customerPhone, r.car_id AS carId, car.plate AS carPlate,
   (coalesce(car.year || ' ', '') || car.make || ' ' || car.model) AS carName,
   r.start_date AS startDate, r.bond_cents AS bondCents, r.status, r.returned_on AS returnedOn,
-  r.return_reason AS returnReason, r.notes, r.created_at AS createdAt, r.updated_at AS updatedAt`
+  r.return_reason AS returnReason, r.cancelled_on AS cancelledOn, r.pickup_at AS pickupAt,
+  r.pickup_odometer_km AS pickupOdometerKm, r.fuel_level AS fuelLevel, r.keys_count AS keysCount, r.accessories,
+  r.excess_cents AS excessCents, r.notes, r.created_at AS createdAt, r.updated_at AS updatedAt`
 const from = `FROM rentals r JOIN customers c ON c.id = r.customer_id JOIN cars car ON car.id = r.car_id`
 
 // ---- Summaries ---------------------------------------------------------------
@@ -138,7 +150,9 @@ export async function loadFacts(ids: number[]) {
  */
 function summarise(r: Rental, rates: RentRate[], m: Money, today: string): RentalSummary {
   const asOf = r.returnedOn && r.returnedOn < today ? r.returnedOn : today
-  const due = rentDue(rates, r.startDate, today, r.returnedOn)
+  // Rent falls due only once the Rental has started: never while Pending, never when Cancelled.
+  const started = r.status === 'active' || r.status === 'returned'
+  const due = started ? rentDue(rates, r.startDate, today, r.returnedOn) : 0
   const weeklyCents = rateOn(rates, asOf)
   const owedCents = due + m.otherDeductionsCents - m.rentPaidCents - m.bondAppliedCents
   return {
@@ -148,7 +162,7 @@ function summarise(r: Rental, rates: RentRate[], m: Money, today: string): Renta
     arrearsCents: due - m.rentPaidCents,
     owedCents,
     weeksBehind: weeksBehind(owedCents, weeklyCents),
-    nextDueOn: nextDueDate(r.startDate, today, r.returnedOn),
+    nextDueOn: started ? nextDueDate(r.startDate, today, r.returnedOn) : null,
     bondHeldCents: m.bondReceivedCents - m.bondReturnedCents - m.bondAppliedCents,
     bondAppliedCents: m.bondAppliedCents,
   }
@@ -210,8 +224,10 @@ export async function listRentals({ q, status, show, sort }: z.output<typeof ren
   return items
 }
 
+const statusOrder: Record<RentalStatus, number> = { pending: 0, active: 1, returned: 2, cancelled: 3 }
+/** Open Rentals (Pending, then Active) first, then the newest. */
 const activeFirst = (rows: RentalWithSummary[]) =>
-  rows.sort((a, b) => (a.status === b.status ? 0 : a.status === 'active' ? -1 : 1) || b.startDate.localeCompare(a.startDate) || b.id - a.id)
+  rows.sort((a, b) => statusOrder[a.status] - statusOrder[b.status] || b.startDate.localeCompare(a.startDate) || b.id - a.id)
 
 export async function rentalsForCustomer(customerId: number, today: string) {
   const rows = await db.all<Rental>(`SELECT ${columns} ${from} WHERE r.customer_id = ?`, [customerId])
@@ -223,23 +239,30 @@ export async function rentalsForCar(carId: number, today: string) {
   return activeFirst(await withSummaries(rows, today))
 }
 
-/** Ready Rental cars, for the "Start rental" picker. */
+/** Ready Rental cars not held by a Pending Rental, for the "Start rental" picker. */
 export function availableRentalCars() {
-  return db.all<{ id: number; plate: string; name: string; weeklyRateCents: number | null }>(
+  return db.all<{ id: number; plate: string; name: string; weeklyRateCents: number | null; mileageKm: number | null }>(
     `SELECT car.id, car.plate, (coalesce(car.year || ' ', '') || car.make || ' ' || car.model) AS name,
-       car.weekly_rate_cents AS weeklyRateCents
-     FROM cars car WHERE car.purpose = 'rental' AND car.status = 'ready' ORDER BY car.plate`,
+       car.weekly_rate_cents AS weeklyRateCents, car.mileage_km AS mileageKm
+     FROM cars car WHERE car.purpose = 'rental' AND car.status = 'ready'
+       AND NOT EXISTS (SELECT 1 FROM rentals r WHERE r.car_id = car.id AND r.status IN ('pending', 'active'))
+     ORDER BY car.plate`,
   )
 }
 
-/** Customers for the "Start rental" picker, with whether a licence photo is on file. */
+/**
+ * Customers for the "Start rental" picker, with whether a licence photo is on
+ * file and which details the Contract still needs.
+ */
 export async function rentalCustomerOptions() {
-  const rows = await db.all<{ id: number; name: string; phone: string; hasLicence: number }>(
+  const rows = await db.all<ContractCustomer & { id: number; name: string; hasLicence: number }>(
     `SELECT c.id, (c.first_name || coalesce(' ' || c.last_name, '')) AS name, c.phone,
+       c.first_name AS firstName, c.last_name AS lastName, c.email, c.street, c.suburb, c.state, c.postcode,
+       c.date_of_birth AS dateOfBirth, c.licence_number AS licenceNumber, c.licence_expiry AS licenceExpiry,
        EXISTS (SELECT 1 FROM customer_documents d WHERE d.customer_id = c.id AND d.kind = 'licence_front') AS hasLicence
      FROM customers c ORDER BY c.first_name COLLATE NOCASE, c.last_name COLLATE NOCASE`,
   )
-  return rows.map((r) => ({ ...r, hasLicence: !!r.hasLicence }))
+  return rows.map((r) => ({ id: r.id, name: r.name, phone: r.phone, hasLicence: !!r.hasLicence, missing: missingCustomerFields(r) }))
 }
 
 // ---- Writes ------------------------------------------------------------------
@@ -247,31 +270,33 @@ export async function rentalCustomerOptions() {
 export type StartOutcome = { ok: true; id: number } | { ok: false; reason: 'car_not_available' | 'customer_not_found' }
 
 /**
- * Starts a Rental: (optionally) creates the Customer, records the Rental, its
- * first Rent rate and the Bond received, and moves the Car to Rented, all or
- * nothing. Only a Ready Rental car can be rented.
+ * Starts a Rental as Pending: (optionally) creates the Customer, records the
+ * Rental with its handover details and first Rent rate, and makes the draft
+ * Contract, all or nothing. No money is recorded and the Car stays Ready (held
+ * by the Pending Rental) until the Contract is signed. Only a Ready Rental car
+ * with no other open Rental can be rented.
  */
 export function startRental(v: StartRentalValues): Promise<StartOutcome> {
   return inTransaction(async (): Promise<StartOutcome> => {
-    const car = await db.get<{ purpose: string; status: string }>(`SELECT purpose, status FROM cars WHERE id = ?`, [v.carId])
-    if (!car || car.purpose !== 'rental' || car.status !== 'ready') return { ok: false, reason: 'car_not_available' }
+    const car = await db.get<{ purpose: string; status: string; held: number }>(
+      `SELECT purpose, status, EXISTS (SELECT 1 FROM rentals r WHERE r.car_id = cars.id AND r.status IN ('pending', 'active')) AS held
+       FROM cars WHERE id = ?`, [v.carId],
+    )
+    if (!car || car.purpose !== 'rental' || car.status !== 'ready' || car.held) return { ok: false, reason: 'car_not_available' }
 
     const customerId = await resolveInlineCustomer(v)
     if (customerId == null) return { ok: false, reason: 'customer_not_found' }
 
-    const bondCents = toCents(v.bond) ?? 0
     const { lastInsertRowid: id } = await db.run(
-      `INSERT INTO rentals (customer_id, car_id, start_date, bond_cents, notes) VALUES (?, ?, ?, ?, ?)`,
-      [customerId, v.carId, v.startDate, bondCents, v.notes],
+      `INSERT INTO rentals (customer_id, car_id, start_date, bond_cents, status, pickup_at, pickup_odometer_km, fuel_level,
+         keys_count, accessories, excess_cents, notes)
+       VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?)`,
+      [customerId, v.carId, v.startDate, toCents(v.bond) ?? 0, `${v.startDate}T${v.pickupTime}`, v.pickupOdometerKm,
+        v.fuelLevel, v.keysCount, v.accessories, toCents(v.excess), v.notes],
     )
     await db.run(`INSERT INTO rental_rent_rates (rental_id, effective_from, weekly_cents) VALUES (?, ?, ?)`,
       [id, v.startDate, toCents(v.weeklyRent)])
-    if (bondCents > 0) {
-      await db.run(`INSERT INTO transactions (car_id, customer_id, rental_id, occurred_on, category, amount_cents, method, notes)
-                    VALUES (?, ?, ?, ?, 'bond_received', ?, ?, 'Bond at rental start')`,
-        [v.carId, customerId, id, v.startDate, bondCents, v.bondMethod])
-    }
-    await db.run(`UPDATE cars SET status = 'rented', updated_at = ${sqlNow} WHERE id = ?`, [v.carId])
+    await createDraftContract(id, 'start', v.startDate)
     return { ok: true, id }
   })
 }
@@ -282,26 +307,38 @@ function rentalRow(id: number) {
   )
 }
 
-/** A Rent payment of any amount (also used to pay off a shortfall after Return). */
-export async function recordRentPayment(id: number, v: RentPaymentValues): Promise<'ok' | 'not_found'> {
+/**
+ * A Rent payment of any amount (also used to pay off a shortfall after Return).
+ * Not on a Pending or Cancelled Rental: the first payment is recorded by signing.
+ */
+export async function recordRentPayment(id: number, v: RentPaymentValues): Promise<'ok' | 'not_found' | 'not_started'> {
   const r = await rentalRow(id)
   if (!r) return 'not_found'
+  if (r.status === 'pending' || r.status === 'cancelled') return 'not_started'
   await db.run(`INSERT INTO transactions (car_id, customer_id, rental_id, occurred_on, category, amount_cents, method, notes)
                 VALUES (?, ?, ?, ?, 'rental_income', ?, ?, ?)`,
     [r.carId, r.customerId, id, v.paidOn, toCents(v.amount), v.method, v.notes])
   return 'ok'
 }
 
-/** Changes the weekly Rent from a date. Earlier weeks keep their rate; the same date again replaces it. */
-export function adjustRent(id: number, v: RentChangeValues): Promise<'ok' | 'not_found' | 'not_active' | 'before_start'> {
+/**
+ * Changes the weekly Rent from a date. Earlier weeks keep their rate; the same
+ * date again replaces it. The new rate applies whether or not it's signed; on
+ * an Active Rental it also makes a new draft Contract for the Customer to sign
+ * (replacing an earlier unsigned one). A Pending Rental's Rent can only be
+ * corrected from its start date: its draft Contract shows the change as it is.
+ */
+export function adjustRent(id: number, v: RentChangeValues): Promise<'ok' | 'not_found' | 'not_active' | 'before_start' | 'pending_start_only'> {
   return inTransaction(async () => {
     const r = await rentalRow(id)
     if (!r) return 'not_found'
-    if (r.status !== 'active') return 'not_active'
+    if (r.status !== 'active' && r.status !== 'pending') return 'not_active'
     if (v.effectiveFrom < r.startDate) return 'before_start'
+    if (r.status === 'pending' && v.effectiveFrom !== r.startDate) return 'pending_start_only'
     await db.run(`INSERT INTO rental_rent_rates (rental_id, effective_from, weekly_cents) VALUES (?, ?, ?)
                   ON CONFLICT (rental_id, effective_from) DO UPDATE SET weekly_cents = excluded.weekly_cents`,
       [id, v.effectiveFrom, toCents(v.weeklyRent)])
+    if (r.status === 'active') await createDraftContract(id, 'rent_change', v.effectiveFrom)
     await db.run(`UPDATE rentals SET updated_at = ${sqlNow} WHERE id = ?`, [id])
     return 'ok'
   })

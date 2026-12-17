@@ -1,6 +1,6 @@
 # Rental Contracts
 
-Status: agreed, not built
+Status: built
 Date: 2026-12-02
 Related: GLOSSARY.md, SPECs/rentals.md (prerequisite), SPECs/open-questions.md (moves "contracts" out of Deferred for Rentals)
 
