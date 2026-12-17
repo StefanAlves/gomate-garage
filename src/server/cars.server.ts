@@ -227,6 +227,9 @@ export async function updateCarStock(id: number, v: CarStockValues): Promise<'ok
   const current = await db.get<{ status: CarStatus }>('SELECT status FROM cars WHERE id = ?', [id])
   if (!current) return 'not_found'
   if (v.status !== undefined && v.status !== current.status && !isManual(current.status)) return 'status_locked'
+  // A Ready car held by a Pending Rental stays Ready until the Rental is signed or cancelled.
+  if (v.status !== undefined && v.status !== current.status
+    && await db.get(`SELECT 1 FROM rentals WHERE car_id = ? AND status = 'pending'`, [id])) return 'status_locked'
   await db.run(
     `UPDATE cars SET status = coalesce(:status, status),
        weekly_rate_cents  = CASE purpose WHEN 'rental' THEN :weeklyRate  ELSE weekly_rate_cents  END,

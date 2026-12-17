@@ -7,7 +7,7 @@ const today = '2026-11-30'
 const car = (over: Partial<CalendarCar> = {}): CalendarCar => ({
   id: 1, plate: 'ABC123', name: '2020 Toyota Corolla', purpose: 'sale', status: 'ready',
   regoExpiry: null, nextServiceDate: null, nextTransmissionDate: null, nextTransmissionKm: null,
-  serviceDue: null, readings: [], rentalId: null, renterName: null, renterPhone: null,
+  serviceDue: null, readings: [], rentalId: null, renterName: null, renterPhone: null, pendingRental: null,
   ...over,
 })
 

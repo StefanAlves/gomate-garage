@@ -2,7 +2,7 @@ import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useServerFn } from '@tanstack/react-start'
 import { useStore } from '@tanstack/react-form'
 import { newRentalSearchSchema, startRentalInputSchema } from '~/lib/schemas'
-import { centsToInput, labelOptions, methodLabel } from '~/lib/format'
+import { centsToInput, fuelLevelLabel, labelOptions } from '~/lib/format'
 import { startRental, startRentalOptions } from '~/server/rentals.functions'
 import { FormError, FormSection, useSchemaForm } from '~/components/form'
 
@@ -13,7 +13,7 @@ export const Route = createFileRoute('/rentals/new')({
   component: StartRental,
 })
 
-const methodOptions = labelOptions(methodLabel)
+const fuelOptions = labelOptions(fuelLevelLabel)
 
 function StartRental() {
   const search = Route.useSearch()
@@ -34,7 +34,12 @@ function StartRental() {
       startDate: today,
       weeklyRent: centsToInput(preselected?.weeklyRateCents ?? null),
       bond: '',
-      bondMethod: '',
+      pickupTime: '',
+      pickupOdometerKm: preselected?.mileageKm != null ? String(preselected.mileageKm) : '',
+      fuelLevel: 'full',
+      keysCount: '1',
+      accessories: '',
+      excess: '2500',
       notes: '',
     },
     submit: (values) => start({ data: values }),
@@ -64,6 +69,9 @@ function StartRental() {
                 const car = cars.find((c) => String(c.id) === value)
                 if (car?.weeklyRateCents != null && !form.getFieldMeta('weeklyRent')?.isDirty)
                   form.setFieldValue('weeklyRent', centsToInput(car.weeklyRateCents), { dontUpdateMeta: true })
+                // …and the odometer from the car's latest reading.
+                if (car?.mileageKm != null && !form.getFieldMeta('pickupOdometerKm')?.isDirty)
+                  form.setFieldValue('pickupOdometerKm', String(car.mileageKm), { dontUpdateMeta: true })
               },
             }}
           >
@@ -91,7 +99,16 @@ function StartRental() {
             </>
           )}
           {mode === 'new' && (
-            <p className="notice warn span-all small">Add the customer's licence photo on their page once the rental has started.</p>
+            <p className="notice warn span-all small">
+              The contract also needs their address, date of birth, licence number and expiry. Add them on the customer's
+              page before signing.
+            </p>
+          )}
+          {mode === 'existing' && chosen && chosen.missing.length > 0 && (
+            <p className="notice warn span-all small">
+              Before {chosen.name} can sign the contract, add their {listWords(chosen.missing)}{' '}
+              on <Link to="/customers/$customerId" params={{ customerId: String(chosen.id) }}>their page</Link>.
+            </p>
           )}
           {mode === 'existing' && chosen && !chosen.hasLicence && (
             <p className="notice warn span-all small">
@@ -101,7 +118,8 @@ function StartRental() {
           )}
         </FormSection>
 
-        <FormSection title="Rent and bond" description="Rent is paid weekly in advance; the first week is due on the start date.">
+        <FormSection title="Rent and bond"
+          description="Rent is paid weekly in advance. The bond and first week are recorded when the customer signs the contract.">
           <form.AppField name="startDate">{(f) => <f.TextField label="Start date" type="date" required />}</form.AppField>
           <form.AppField name="weeklyRent">
             {(f) => <f.TextField label="Weekly rent ($)" type="number" inputMode="decimal" min={0} step="0.01" required />}
@@ -109,18 +127,37 @@ function StartRental() {
           <form.AppField name="bond">
             {(f) => <f.TextField label="Bond received ($)" type="number" inputMode="decimal" min={0} step="0.01" placeholder="0" />}
           </form.AppField>
-          <form.AppField name="bondMethod">
-            {(f) => <f.SelectField label="Bond paid by" options={methodOptions} emptyLabel="—" />}
+          <form.AppField name="excess">
+            {(f) => <f.TextField label="Total excess ($)" hint="standard + any additional" type="number" inputMode="decimal" min={0} step="0.01" required />}
           </form.AppField>
           <form.AppField name="notes">{(f) => <f.TextareaField label="Notes" hint="optional" className="span-all" />}</form.AppField>
         </FormSection>
 
+        <FormSection title="Handover" description="Printed on the contract.">
+          <form.AppField name="pickupTime">{(f) => <f.TextField label="Pickup time" type="time" required />}</form.AppField>
+          <form.AppField name="pickupOdometerKm">
+            {(f) => <f.TextField label="Odometer at pickup (km)" type="number" inputMode="numeric" min={0} required />}
+          </form.AppField>
+          <form.AppField name="fuelLevel">{(f) => <f.SelectField label="Fuel level" options={fuelOptions} emptyLabel={null} />}</form.AppField>
+          <form.AppField name="keysCount">
+            {(f) => <f.TextField label="Keys provided" type="number" inputMode="numeric" min={0} required />}
+          </form.AppField>
+          <form.AppField name="accessories">
+            {(f) => <f.TextField label="Accessories" hint="optional" placeholder="e.g. Phone holder, child seat" className="span-all" />}
+          </form.AppField>
+        </FormSection>
+
         <FormError error={formError} />
         <div className="row">
-          <form.AppForm><form.SubmitButton label="Start rental" /></form.AppForm>
+          <form.AppForm><form.SubmitButton label="Create rental and contract" /></form.AppForm>
           <Link to="/fleet/rentals" className="button ghost">Cancel</Link>
         </div>
       </form>
     </div>
   )
+}
+
+/** "address, date of birth and licence number". */
+function listWords(items: string[]) {
+  return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`
 }

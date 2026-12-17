@@ -24,7 +24,7 @@ const started = (out: Awaited<ReturnType<typeof startFinanceSale>>) => {
 const pay = (id: number, paidOn: string, amount: number) => recordFinancePayment(id, { paidOn, amount, method: 'cash', notes: null })
 
 beforeEach(async () => {
-  await db.exec(`DELETE FROM rental_deductions; DELETE FROM rental_rent_rates; DELETE FROM transactions; DELETE FROM rentals;
+  await db.exec(`DELETE FROM rental_documents; DELETE FROM rental_contracts; DELETE FROM payment_snoozes; DELETE FROM rental_deductions; DELETE FROM rental_rent_rates; DELETE FROM transactions; DELETE FROM rentals;
            DELETE FROM finance_sales; DELETE FROM charges; DELETE FROM cars; DELETE FROM customers`)
 })
 

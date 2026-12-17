@@ -47,7 +47,7 @@ function Rentals() {
       <div className="row wrap">
         <SearchBox from="/fleet/rentals" q={search.q} placeholder="Search customer, phone or car…" />
         <ParamSelect from="/fleet/rentals" param="status" label="Status" value={search.status}
-          options={[['active', 'Active'], ['returned', 'Returned'], ['all', 'All rentals']]} />
+          options={[['active', 'Active'], ['pending', 'Pending contract'], ['returned', 'Returned'], ['cancelled', 'Cancelled'], ['all', 'All rentals']]} />
         <ParamSelect from="/fleet/rentals" param="show" label="Show" value={search.show}
           options={[['all', 'Everyone'], ['behind', 'Behind on payments']]} />
         <ParamSelect from="/fleet/rentals" param="sort" label="Sort" value={search.sort}

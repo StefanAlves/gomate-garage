@@ -36,7 +36,9 @@ const weekday = fmt({ weekday: 'short' })
 const monthYear = fmt({ month: 'long', year: 'numeric' })
 const d = (iso: string) => new Date(`${iso}T00:00:00Z`)
 
-const typeLabel: Record<TaskType, string> = { rego: 'Rego', service: 'Service', transmission: 'Transmission', rent: 'Rent', instalment: 'Instalment' }
+const typeLabel: Record<TaskType, string> = {
+  rego: 'Rego', service: 'Service', transmission: 'Transmission', contract: 'Contract to sign', rent: 'Rent', instalment: 'Instalment',
+}
 type CalendarSearch = { view: CalendarView; date: string | undefined; overdue: boolean; upcoming: boolean; q: string | undefined }
 const viewLabel: Record<CalendarView, string> = { day: 'Day', week: 'Week', month: 'Month' }
 /** Tasks shown in a month cell before the rest fold into "+N more". */
@@ -250,6 +252,8 @@ function TaskCard({ task: t, onSelect, showAge }: { task: CalendarTask; onSelect
 function TaskLink({ task: t, children }: { task: CalendarTask; children: ReactNode }) {
   if (t.type === 'rent') return <ButtonLink variant="outline" size="sm" to="/rentals/$rentalId" params={{ rentalId: String(t.accountId) }}>{children}</ButtonLink>
   if (t.type === 'instalment') return <ButtonLink variant="outline" size="sm" to="/finance-sales/$saleId" params={{ saleId: String(t.accountId) }}>{children}</ButtonLink>
+  if (t.type === 'contract' && t.car.rentalId != null)
+    return <ButtonLink variant="outline" size="sm" to="/rentals/$rentalId" params={{ rentalId: String(t.car.rentalId) }}>{children}</ButtonLink>
   return (
     <ButtonLink variant="outline" size="sm" to="/cars/$carId" params={{ carId: String(t.car.id) }} search={t.type === 'service' ? { tab: 'maintenance' } : {}}>
       {children}
@@ -318,7 +322,7 @@ function TaskDrawer({ task: t, onClose, dayLink }: {
             </>
           ) : t.car.renterName && (
             <>
-              <dt>Renter</dt>
+              <dt>{t.type === 'contract' ? 'Customer' : 'Renter'}</dt>
               <dd>
                 <Link to="/rentals/$rentalId" params={{ rentalId: String(t.car.rentalId) }}>{t.car.renterName}</Link>
                 {t.car.renterPhone && <Contact phone={t.car.renterPhone} />}
@@ -330,7 +334,7 @@ function TaskDrawer({ task: t, onClose, dayLink }: {
         {isPaymentTask(t) && <PaymentActions task={t} onDone={() => ref.current?.close()} />}
 
         <div className="row tight wrap">
-          <TaskLink task={t}>{t.type === 'rent' ? 'Open rental' : t.type === 'instalment' ? 'Open finance sale' : 'Open car'}</TaskLink>
+          <TaskLink task={t}>{t.type === 'rent' || t.type === 'contract' ? 'Open rental' : t.type === 'instalment' ? 'Open finance sale' : 'Open car'}</TaskLink>
           {t.date !== today && <ButtonLink variant="outline" size="sm" to="/calendar" search={dayLink}>Show day</ButtonLink>}
         </div>
       </div>

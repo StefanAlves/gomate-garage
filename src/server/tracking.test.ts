@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { customerInputSchema, newCarInputSchema, startRentalInputSchema } from '~/lib/schemas'
+import { customerInputSchema, newCarInputSchema } from '~/lib/schemas'
 import { db } from './db.server'
 import { insertCar } from './cars.server'
 import { insertCustomer } from './customers.server'
-import { startRental } from './rentals.server'
+import { activeRental, clearRentals, contractReady } from './test-support'
 import { fleetLocations, pushCarTracker, syncTrackerDevice, traccarConfig, trackerServer } from './tracking.server'
 import { updateCarTracker } from './cars.server'
 
@@ -31,7 +31,7 @@ function fakeTraccar(status = 200) {
 }
 
 beforeEach(async () => {
-  await db.exec(`DELETE FROM rental_deductions; DELETE FROM rental_rent_rates; DELETE FROM transactions; DELETE FROM rentals;
+  await db.exec(`${clearRentals}
            DELETE FROM charges; DELETE FROM customer_documents; DELETE FROM cars; DELETE FROM customers`)
 })
 
@@ -65,8 +65,8 @@ describe('fleet locations', () => {
   it('puts each tracker on its car and names the customer the car is out with', async () => {
     const carId = await insertCar(newCarInputSchema.parse({ purpose: 'rental', status: 'ready', plate: 'ABC123', make: 'Toyota', model: 'Corolla' }))
     await insertCar(newCarInputSchema.parse({ purpose: 'sale', status: 'ready', plate: 'XYZ999', make: 'Mazda', model: '3' }))
-    const customerId = await insertCustomer(customerInputSchema.parse({ firstName: 'Ana', lastName: 'Lee', phone: '0400 000 000' }))
-    await startRental(startRentalInputSchema.parse({ carId, customerId, startDate: '2026-11-01', weeklyRent: '200', bond: '0', bondMethod: 'cash' }))
+    const customerId = await insertCustomer(customerInputSchema.parse({ firstName: 'Ana', lastName: 'Lee', phone: '0400 000 000', ...contractReady }))
+    await activeRental({ carId, customerId, startDate: '2026-11-01' })
 
     const { calls, fetchImpl } = fakeTraccar()
     const result = await fleetLocations({ env, now, fetchImpl })

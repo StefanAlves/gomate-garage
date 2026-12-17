@@ -11,7 +11,9 @@ import { loadFacts, noMoney } from './rentals.server'
 // every Car not yet Sold, plus Rent and Instalments to collect, all worked out
 // from existing data.
 
-type Row = Omit<CalendarCar, 'serviceDue' | 'readings'> & Pick<CarRow, 'km' | 'months' | 'createdOn'>
+type Row = Omit<CalendarCar, 'serviceDue' | 'readings' | 'pendingRental'> & Pick<CarRow, 'km' | 'months' | 'createdOn'> & {
+  pendingId: number | null; pendingStart: string | null; pendingName: string | null; pendingPhone: string | null
+}
 
 /**
  * Every task up to `until` (payments run on weekly, so they need an end), by
@@ -24,10 +26,14 @@ export async function allTasks(today: string, until: string): Promise<CalendarTa
          car.rego_expiry AS regoExpiry, car.next_service_date AS nextServiceDate,
          car.next_transmission_date AS nextTransmissionDate, car.next_transmission_km AS nextTransmissionKm,
          car.service_interval_km AS km, car.service_interval_months AS months, substr(car.created_at, 1, 10) AS createdOn,
-         r.id AS rentalId, (c.first_name || coalesce(' ' || c.last_name, '')) AS renterName, c.phone AS renterPhone
+         r.id AS rentalId, (c.first_name || coalesce(' ' || c.last_name, '')) AS renterName, c.phone AS renterPhone,
+         p.id AS pendingId, p.start_date AS pendingStart, (pc.first_name || coalesce(' ' || pc.last_name, '')) AS pendingName,
+         pc.phone AS pendingPhone
        FROM cars car
        LEFT JOIN rentals r ON r.car_id = car.id AND r.status = 'active'
        LEFT JOIN customers c ON c.id = r.customer_id
+       LEFT JOIN rentals p ON p.car_id = car.id AND p.status = 'pending'
+       LEFT JOIN customers pc ON pc.id = p.customer_id
        WHERE car.status <> 'sold'`,
     ),
     db.all<OdometerReading & { carId: number }>(
@@ -43,10 +49,13 @@ export async function allTasks(today: string, until: string): Promise<CalendarTa
   const byCar = <T extends { carId: number }>(rows: T[], carId: number) => rows.filter((r) => r.carId === carId)
 
   return calendarTasks(
-    cars.map(({ km, months, createdOn, ...car }): CalendarCar => {
+    cars.map(({ km, months, createdOn, pendingId, pendingStart, pendingName, pendingPhone, ...car }): CalendarCar => {
       const carReadings = byCar(readings, car.id)
       return {
         ...car,
+        pendingRental: pendingId != null
+          ? { id: pendingId, startDate: pendingStart!, customerName: pendingName!, customerPhone: pendingPhone }
+          : null,
         readings: carReadings.map((r): Reading => ({ readOn: r.readOn, km: r.km })),
         serviceDue: car.purpose === 'rental'
           ? dueFor({ purpose: car.purpose, km, months, createdOn }, carReadings, byCar(services, car.id), today)
@@ -75,7 +84,8 @@ async function paymentAccounts(today: string, until: string): Promise<PaymentAcc
   const [rentals, sales, snoozes] = await Promise.all([
     db.all<AccountRow & { startDate: string; status: string; returnedOn: string | null }>(
       `SELECT r.id, r.customer_id AS customerId, ${people}, r.start_date AS startDate, r.status, r.returned_on AS returnedOn
-       FROM rentals r JOIN customers c ON c.id = r.customer_id JOIN cars car ON car.id = r.car_id`,
+       FROM rentals r JOIN customers c ON c.id = r.customer_id JOIN cars car ON car.id = r.car_id
+       WHERE r.status IN ('active', 'returned')`, // Pending and Cancelled Rentals have no Rent due
     ),
     db.all<AccountRow & FinanceSale>(
       `SELECT f.id, f.customer_id AS customerId, ${people}, f.agreed_on AS agreedOn, f.price_cents AS priceCents,

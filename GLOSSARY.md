@@ -69,6 +69,18 @@ _Avoid_: Rental payment, hire fee
 The end of a Rental, when the Car comes back and the Bond is settled: unpaid Rent (Arrears), fines, tolls and damage are deducted, and the rest goes back to the Customer.
 _Avoid_: Check-in, close, end of hire
 
+**Pending**:
+The state of a Rental that has been set up but whose first Contract isn't signed yet. The Car is held for it, but no money is recorded and the Car isn't Rented. A Pending Rental is either signed (it becomes active) or cancelled.
+_Avoid_: Draft rental, reserved, booked
+
+**Contract**:
+The Car Rental Agreement the Customer signs for a Rental, made by the app from the Rental, Customer and Car. Signing freezes it. A Rental can have several Contracts over time, because each Rent adjustment needs a new one.
+_Avoid_: Agreement (in code), lease, paperwork
+
+**Superseded**:
+A signed Contract that a later signed Contract on the same Rental has replaced. It stays readable but no longer applies.
+_Avoid_: Void, cancelled, old contract
+
 ## Selling
 
 **Finance Sale**:

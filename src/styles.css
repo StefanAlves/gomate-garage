@@ -16,8 +16,10 @@
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); line-height: 1.5; }
-a:not(.ui-button) { color: var(--accent); text-decoration: none; }
-a:not(.ui-button):hover { text-decoration: underline; }
+/* Not on links styled as buttons: this rule is unlayered, so it would beat the
+   layered .button colour and paint red text on a red button. */
+a:not(.ui-button, .button) { color: var(--accent); text-decoration: none; }
+a:not(.ui-button, .button):hover { text-decoration: underline; }
 h1 { font-family: var(--fonts-display); font-weight: 800; text-transform: uppercase; letter-spacing: -0.02em; line-height: 1.05; font-size: 1.6rem; margin: 0; }
 h2 { font-size: 1.05rem; margin: 0 0 .75rem; }
 code, .mono { font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: .9em; }
@@ -45,7 +47,7 @@ main { max-width: 960px; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
 @layer base {
   button, .button {
     display: inline-block; font: inherit; font-weight: 600; padding: .5rem 1.1rem; border-radius: 999px; cursor: pointer;
-    border: 1px solid var(--accent); background: var(--accent); color: var(--accent-text);
+    border: 1px solid var(--accent); background: var(--accent); color: var(--accent-text); text-decoration: none;
   }
 }
 button.ghost, .button.ghost { background: transparent; color: var(--accent); }
@@ -470,3 +472,84 @@ dialog.cal-drawer.snoozed { border-left-style: dashed; }
   .cal-cell-full { display: inline; }
   button.cal-chip { font-size: .9rem; white-space: normal; }
 }
+
+/* ---- Rental Contracts (SPECs/rental-contracts.md) ---------------------------------- */
+.badge.rental-pending { color: #c26a00; }
+.badge.rental-cancelled { color: var(--muted); }
+.badge.contract-draft { color: #c26a00; }
+.badge.contract-signed { color: #128c4a; }
+.badge.contract-superseded { color: var(--muted); }
+
+/* The agreement as A4 pages: on screen a stack of sheets, in print one sheet per page. */
+.contract { --c-red: #e2231a; --c-grey: #6b6b6b; font-family: Arial, Helvetica, sans-serif; color: #222; font-size: 12.5px; line-height: 1.45; }
+.contract-page {
+  background: #fff; width: 100%; max-width: 210mm; min-height: 297mm; margin: 0 auto 1.5rem; padding: 14mm 14mm 10mm;
+  box-sizing: border-box; box-shadow: 0 1px 4px rgb(0 0 0 / .12); display: flex; flex-direction: column;
+}
+.contract-head { text-align: center; }
+.contract-logo { font-size: 30px; font-weight: 800; color: #222; }
+.contract-logo span { color: var(--c-red); }
+.contract-head h1 { font-size: 24px; margin: .1rem 0 .4rem; font-family: inherit; }
+.contract-sub { color: var(--c-grey); margin: .15rem 0; font-size: 11px; }
+.contract-numbers { display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid #ddd; margin: .8rem 0 .4rem; }
+.contract-numbers > span { padding: .5rem .6rem; font-weight: 700; font-size: 11px; }
+.contract-numbers > span + span { border-left: 1px solid #ddd; }
+.contract-accent { color: var(--c-red); font-weight: 700; }
+.contract-strong { font-weight: 700; }
+.contract-center { text-align: center; }
+.contract-clause { margin-top: .7rem; break-inside: avoid; }
+.contract-clause h3 { color: var(--c-red); font-size: 14px; margin: 0 0 .3rem; font-family: inherit; text-transform: uppercase; }
+.contract-clause ul { margin: 0; padding-left: 0; list-style: none; }
+.contract-clause li { padding-left: .9rem; position: relative; margin: .12rem 0; }
+.contract-clause li::before { content: '•'; color: var(--c-red); position: absolute; left: 0; }
+.contract-field { display: flex; flex-direction: column; margin-bottom: .35rem; }
+.contract-label { color: var(--c-grey); font-weight: 700; font-size: 11px; }
+.contract-cols { display: grid; gap: .2rem 1rem; }
+.contract-cols.two { grid-template-columns: 1fr 1fr; }
+.contract-cols.four { grid-template-columns: repeat(4, 1fr); }
+.contract-note { color: var(--c-grey); font-size: 11px; margin: .3rem 0; }
+.contract-summary { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; border: 1px solid #ddd; }
+.contract-summary > div { display: flex; flex-direction: column; text-align: center; }
+.contract-summary > div + div { border-left: 1px solid #ddd; }
+.contract-summary strong { color: var(--c-red); font-size: 20px; padding: .6rem; border-bottom: 1px solid #ddd; }
+.contract-summary span { color: var(--c-grey); font-weight: 700; font-size: 11px; padding: .6rem; }
+.contract-page-title { font-size: 26px; margin: 0; font-family: inherit; }
+.contract-table { width: 100%; border-collapse: collapse; margin: .3rem 0; }
+.contract-table td { border: 1px solid #ddd; padding: .45rem .6rem; }
+.contract-table td:last-child { text-align: right; font-weight: 700; width: 50%; }
+.contract-signatures { display: grid; grid-template-columns: 1.6fr 1fr; gap: .9rem 1rem; margin-top: .6rem; }
+.contract-sign-line { display: flex; align-items: center; gap: .75rem; min-height: 3rem; }
+.contract-signature { height: 3.2rem; max-width: 55%; object-fit: contain; }
+.contract-initials { display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid #ddd; }
+.contract-initials > div { display: flex; flex-direction: column; align-items: center; padding: .5rem; gap: .2rem; text-align: center; }
+.contract-initials > div + div { border-left: 1px solid #ddd; }
+.contract-initial { height: 2.2rem; vertical-align: middle; }
+.contract-footer { margin-top: auto; padding-top: 1rem; text-align: center; color: var(--c-grey); font-size: 10px; }
+@media (max-width: 640px) {
+  .contract-page { min-height: 0; padding: 1rem; }
+  .contract-cols.four, .contract-cols.two, .contract-initials { grid-template-columns: 1fr 1fr; }
+  .contract-summary { grid-auto-flow: row; }
+  .contract-summary > div + div { border-left: 0; border-top: 1px solid #ddd; }
+}
+
+@page { size: A4; margin: 0; }
+@media print {
+  .topbar, .nav-progress, .contract-toolbar { display: none !important; }
+  body, main { background: #fff; margin: 0; padding: 0; max-width: none; }
+  .contract-page { box-shadow: none; margin: 0; width: 210mm; height: 297mm; min-height: 0; overflow: hidden; break-after: page; }
+  .contract-page:last-child { break-after: auto; }
+  .contract { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
+
+/* Full-screen signing on a staff device. */
+.signing-view { position: fixed; inset: 0; z-index: 50; background: var(--bg); overflow-y: auto; overscroll-behavior: contain; }
+.signing-bar { position: sticky; top: 0; z-index: 1; background: var(--card, #fff); border-bottom: 1px solid var(--border); padding: .6rem 1rem; }
+.signing-inner { max-width: 900px; margin: 0 auto; padding: 1rem 1rem 4rem; }
+.signing-initials { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; }
+.signing-next { font-size: 1.05rem; padding: .7rem 1.4rem; }
+.signature-pad { display: flex; flex-direction: column; gap: .3rem; }
+.signature-pad canvas {
+  width: 100%; background: #fff; border: 1.5px dashed var(--border); border-radius: 8px; touch-action: none; cursor: crosshair;
+}
+
+.cal-task.type-contract, .cal-chip.type-contract, dialog.cal-drawer.type-contract { border-left-color: #c26a00; border-left-style: dashed; }

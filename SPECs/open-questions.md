@@ -38,6 +38,6 @@ Decided while writing the specs. The business accepted them on 2026-11-12 so bui
 - Changing a Car's purpose (Rental Car ↔ Sale Car), e.g. retiring Rental Cars into sale. See the ADR.
 - Rescheduling or changing Finance Sale terms, hardship arrangements, late fees, and interest calculation.
 - Damage photos and inspection checklists at Return.
-- Payment reminders, invoices, receipts and contracts sent to Customers.
+- Payment reminders, invoices, receipts and contracts sent to Customers. (Rental contracts: see SPECs/rental-contracts.md.)
 - Maintenance for Sale Cars.
 - Third-party finance lenders.

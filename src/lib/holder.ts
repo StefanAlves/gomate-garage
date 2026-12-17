@@ -1,7 +1,7 @@
 // Who had a car on a given day, so a fine or toll can be passed on to them.
 // Pure: dates are YYYY-MM-DD strings in the garage's day.
 
-export interface HolderRental { customerId: number; startDate: string; returnedOn: string | null }
+export interface HolderRental { customerId: number; startDate: string; returnedOn: string | null; status?: string }
 export interface HolderSale { customerId: number; agreedOn: string; status: string; closedOn: string | null }
 
 /**
@@ -12,6 +12,8 @@ export interface HolderSale { customerId: number; agreedOn: string; status: stri
  */
 export function holderOn(date: string, rentals: HolderRental[], sales: HolderSale[]): number | null {
   const rental = rentals
+    // A Pending or Cancelled Rental never put the car in the Customer's hands.
+    .filter((r) => r.status !== 'pending' && r.status !== 'cancelled')
     .filter((r) => r.startDate <= date && (r.returnedOn == null || date <= r.returnedOn))
     .sort((a, b) => b.startDate.localeCompare(a.startDate))[0]
   if (rental) return rental.customerId

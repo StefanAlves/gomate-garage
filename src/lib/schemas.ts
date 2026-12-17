@@ -46,7 +46,16 @@ export const TRANSACTION_CATEGORIES = [
 export const PAYMENT_METHODS = ['cash', 'card', 'bank_transfer', 'other'] as const
 export const PERIODS = ['today', 'week', 'month', '30d', 'year', 'all'] as const
 export const DOCUMENT_KINDS = ['licence_front', 'licence_back', 'passport'] as const
-export const RENTAL_STATUSES = ['active', 'returned'] as const
+export const RENTAL_STATUSES = ['pending', 'active', 'returned', 'cancelled'] as const
+/** Fuel gauge at pickup, printed on the Contract. */
+export const FUEL_LEVELS = ['full', 'three_quarters', 'half', 'quarter', 'empty'] as const
+export const CONTRACT_STATUSES = ['draft', 'signed', 'superseded'] as const
+/** The four clauses the Customer initials on the Contract. */
+export const CONTRACT_INITIALS = ['payment', 'late_payment', 'insurance', 'return'] as const
+export const RENTAL_DOCUMENT_KINDS = [
+  'contract_signature', 'contract_initial_payment', 'contract_initial_late_payment', 'contract_initial_insurance',
+  'contract_initial_return', 'staff_signature', 'signed_contract_scan', 'paper_contract',
+] as const
 export const FINANCE_STATUSES = ['active', 'completed', 'defaulted'] as const
 export const DEDUCTION_KINDS = ['rent_arrears', 'fine', 'toll', 'damage', 'other'] as const
 /** Deductions staff type in at Return; the others come from Arrears and linked fines / tolls. */
@@ -60,6 +69,10 @@ export type PaymentMethod = (typeof PAYMENT_METHODS)[number]
 export type Period = (typeof PERIODS)[number]
 export type DocumentKind = (typeof DOCUMENT_KINDS)[number]
 export type RentalStatus = (typeof RENTAL_STATUSES)[number]
+export type FuelLevel = (typeof FUEL_LEVELS)[number]
+export type ContractStatus = (typeof CONTRACT_STATUSES)[number]
+export type ContractInitial = (typeof CONTRACT_INITIALS)[number]
+export type RentalDocumentKind = (typeof RENTAL_DOCUMENT_KINDS)[number]
 export type FinanceStatus = (typeof FINANCE_STATUSES)[number]
 export type DeductionKind = (typeof DEDUCTION_KINDS)[number]
 
@@ -142,6 +155,7 @@ export const customerInputSchema = z.object({
   licenceExpiry: optionalDate,
   licenceCardNumber: optionalText(30),
   passportNumber: optionalText(30),
+  dateOfBirth: optionalDate,
   notes: optionalText(2000),
 })
 export type CustomerInput = z.input<typeof customerInputSchema>
@@ -306,10 +320,45 @@ export const startRentalInputSchema = z.object({
   startDate: z.iso.date('Start date is required'),
   weeklyRent: requiredMoney('Enter the weekly rent'),
   bond: optionalMoney.transform((v) => v ?? 0),
-  bondMethod: optionalEnum(PAYMENT_METHODS),
+  /** Handover details, printed on the Contract. */
+  pickupTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Pickup time is required'),
+  pickupOdometerKm: optionalInt(0, 5_000_000).refine((v) => v != null, 'Enter the odometer (km)').transform((v) => v!),
+  fuelLevel: z.enum(FUEL_LEVELS, 'Choose the fuel level'),
+  keysCount: optionalInt(0, 10).refine((v) => v != null, 'Enter the number of keys').transform((v) => v!),
+  accessories: optionalText(200),
+  /** Total excess per incident: the standard excess plus any additional excess (age, licence). */
+  excess: optionalMoney.refine((v) => v != null, 'Enter the total excess').transform((v) => v!),
   notes: optionalText(2000),
 }).superRefine(checkInlineCustomer)
 export type StartRentalValues = z.output<typeof startRentalInputSchema>
+
+/** A drawn signature or initial from the signing pad: a PNG data URL. */
+const signatureImage = z.string()
+  .regex(/^data:image\/png;base64,[A-Za-z0-9+/]+=*$/, 'Sign in the box')
+  .max(700_000, 'Signature is too large')
+
+/** Signing a Contract on a staff device: the Customer's four initials and signature, then the staff member's. */
+export const signContractSchema = z.object({
+  contractId: z.coerce.number().int().positive(),
+  initials: z.object({ payment: signatureImage, late_payment: signatureImage, insurance: signatureImage, return: signatureImage }),
+  customerSignature: signatureImage,
+  staffSignature: signatureImage,
+  /** How the money due on collection was paid. Only asked for the first Contract. */
+  method: optionalEnum(PAYMENT_METHODS),
+})
+export type SignContractValues = z.output<typeof signContractSchema>
+
+/** A photo or scan of a paper Contract: signing on paper, or the paperwork of a Rental from before Contracts. */
+export const rentalDocumentUploadSchema = z.object({
+  rentalId: z.coerce.number().int().positive(),
+  /** Set when marking that Contract signed on paper. */
+  contractId: optionalId,
+  method: optionalEnum(PAYMENT_METHODS),
+  file: z.instanceof(File, { message: 'Choose a photo' })
+    .refine((f) => f.size > 0, 'Choose a photo')
+    .refine((f) => f.size <= 10 * 1024 * 1024, 'Photo must be 10 MB or smaller')
+    .refine((f) => ['image/jpeg', 'image/png', 'image/webp'].includes(f.type), 'Use a JPEG, PNG or WebP photo'),
+})
 
 export const rentPaymentInputSchema = z.object({
   paidOn: z.iso.date('Date is required'),

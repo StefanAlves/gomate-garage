@@ -3,7 +3,7 @@ import type { Period } from './schemas'
 /** The garage's local calendar day (YYYY-MM-DD). Pass `now` in tests. */
 export function garageToday(now = new Date()) {
   // en-CA formats as YYYY-MM-DD.
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Melbourne' }).format(now)
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Sydney' }).format(now)
 }
 
 const shift = (iso: string, days: number) => {

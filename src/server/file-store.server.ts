@@ -4,7 +4,7 @@ import { readFile, unlink, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { del, get, put } from '@vercel/blob'
 
-// Where private files (customer ID photos) live. On Vercel there's no lasting
+// Where private files (customer ID photos, signed Contracts) live. On Vercel there's no lasting
 // disk, so they go to a private Vercel Blob store; reads need the store's
 // credentials, and the app serves them itself. Locally they stay in a folder.
 
@@ -47,7 +47,11 @@ function blobStore(prefix: string): FileStore {
 
 const useBlob = !!(process.env.BLOB_READ_WRITE_TOKEN || process.env.BLOB_STORE_ID)
 
+const privateStore = (prefix: string): FileStore =>
+  useBlob ? blobStore(prefix) : folderStore(join(process.env.UPLOADS_PATH ?? 'data/uploads', prefix))
+
 /** Customer ID photos. */
-export const documentStore: FileStore = useBlob
-  ? blobStore('customer-documents')
-  : folderStore(join(process.env.UPLOADS_PATH ?? 'data/uploads', 'customer-documents'))
+export const documentStore = privateStore('customer-documents')
+
+/** Contract signatures and initials, and photos of paper Contracts. */
+export const rentalDocumentStore = privateStore('rental-documents')
